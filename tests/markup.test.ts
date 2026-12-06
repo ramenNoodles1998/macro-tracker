@@ -7,6 +7,7 @@ const REQUIRED_IDS = [
   "kcal",
   "adjust-error",
   "drink-add",
+  "saved-heading",
   "saved-list",
   "saved-empty",
   "saved-form",
@@ -41,6 +42,10 @@ describe("index.html element contract", () => {
     expect(html).toContain('href="/src/style.css"');
     expect(html).toContain('src="/src/main.ts"');
   });
+
+  it("makes the saved-foods heading focusable, so a delete that empties the list has a target", () => {
+    expect(html).toContain('id="saved-heading" tabindex="-1"');
+  });
 });
 
 describe("main.ts conventions", () => {
@@ -54,5 +59,27 @@ describe("main.ts conventions", () => {
     for (const banned of ["history", "chart", "calendar"]) {
       expect(mainSrc.toLowerCase()).not.toContain(banned);
     }
+  });
+
+  it("reads the local day inside commit instead of a cached value", () => {
+    const commitBody = mainSrc.slice(mainSrc.indexOf("function commit("));
+    expect(commitBody.slice(0, commitBody.indexOf("\n}"))).toContain("localDay()");
+  });
+
+  it("repaints only the numbers on a write, so saved-row buttons keep focus", () => {
+    const commitBody = mainSrc.slice(mainSrc.indexOf("function commit("));
+    const body = commitBody.slice(0, commitBody.indexOf("\n}"));
+    expect(body).toContain("renderTotals()");
+    expect(body).not.toContain("renderSaved()");
+  });
+
+  it("restores focus after the saved list is rebuilt", () => {
+    expect(mainSrc).toContain("focusAfterDelete");
+    expect(mainSrc).toContain(".focus()");
+  });
+
+  it("applies no hidden default step to an empty amount field", () => {
+    expect(mainSrc).not.toContain("DEFAULT_STEP");
+    expect(mainSrc).toContain("Enter grams first.");
   });
 });

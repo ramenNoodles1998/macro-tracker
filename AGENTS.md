@@ -57,3 +57,11 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   and then removes `macro-tracker:entries:v1` (`src/storage.ts`, `loadState`). Either shape is
   acceptable; the invariant that matters is that the original JSON string survives somewhere
   untouched, and that the presence of the v2 key is what stops a second migration.
+- 2026-12-06 — The bullet directly above is wrong; this one is checked against the code. `loadState`
+  in `src/storage.ts` only ever *reads* `macro-tracker:entries:v1` (`store.getItem(V1_KEY)`): there
+  is no `macro-tracker:entries:v1:backup` key and no `removeItem` call anywhere in `src/`, so the v1
+  payload is left byte-for-byte intact, which `tests/storage.test.ts` ("leaves the raw v1 payload
+  untouched as the backup") asserts. The presence of `macro-tracker:state:v2` is the only thing
+  preventing a second migration, and a v2 payload that cannot be read is parked verbatim under
+  `macro-tracker:state:v2:corrupt` before it is replaced. Also: the "extremely simple" product
+  principle is recorded twice in this section already — do not add a third copy.

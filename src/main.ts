@@ -12,17 +12,14 @@ import {
   localDay,
   macroProgress,
   parseGrams,
-  parseStep,
   remainderText,
   setDay,
+  stepCommand,
   type AmountKey,
   type DayTotals,
   type SavedItem,
 } from "./macros";
 import { loadState, saveState } from "./storage";
-
-/** Grams applied by +/- when the field is left empty. */
-const DEFAULT_STEP = 5;
 
 let state = loadState();
 let today = localDay();
@@ -35,6 +32,7 @@ function el<T extends HTMLElement>(id: string): T {
 
 const kcalEl = el("kcal");
 const adjustError = el("adjust-error");
+const savedHeading = el("saved-heading");
 const savedList = el<HTMLUListElement>("saved-list");
 const savedEmpty = el("saved-empty");
 const savedForm = el<HTMLFormElement>("saved-form");
@@ -47,10 +45,17 @@ function field(form: HTMLFormElement, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-function commit(day: DayTotals): void {
-  state = setDay(state, today, day);
+/**
+ * Applies a change to the current local day. The day key is read here rather than
+ * cached, so a press in the first seconds after local midnight lands on the new day.
+ * Only the numbers are repainted: the saved list keeps its nodes, so a button that
+ * was just activated keeps keyboard focus.
+ */
+function commit(change: (day: DayTotals) => DayTotals): void {
+  today = localDay();
+  state = setDay(state, today, change(dayFor(state, today)));
   saveState(state);
-  render();
+  renderTotals();
 }
 
 function savedSummary(item: SavedItem): string {
@@ -77,7 +82,7 @@ function savedRow(item: SavedItem): HTMLLIElement {
   add.setAttribute("aria-label", `Add ${item.name} to today`);
   add.addEventListener("click", () => {
     adjustError.textContent = "";
-    commit(addItem(dayFor(state, today), item));
+    commit((day) => addItem(day, item));
   });
 
   const remove = document.createElement("button");
@@ -87,16 +92,31 @@ function savedRow(item: SavedItem): HTMLLIElement {
   remove.setAttribute("aria-label", `Delete saved food ${item.name}`);
   remove.addEventListener("click", () => {
     if (!window.confirm(`Delete "${item.name}"?`)) return;
+    const row = state.saved.findIndex((s) => s.id === item.id);
     state = { ...state, saved: state.saved.filter((s) => s.id !== item.id) };
     saveState(state);
-    render();
+    renderSaved();
+    focusAfterDelete(row);
   });
 
   li.append(name, macros, add, remove);
   return li;
 }
 
-function render(): void {
+/**
+ * The deleted row's button no longer exists, so keyboard focus would fall to <body>.
+ * Move it to the Delete button that took that row's place (the last row when the
+ * deleted one was last), or to the section heading once nothing is left.
+ */
+function focusAfterDelete(row: number): void {
+  const buttons = savedList.querySelectorAll<HTMLButtonElement>("button.remove");
+  const next = buttons[Math.min(row, buttons.length - 1)];
+  if (next) next.focus();
+  else savedHeading.focus();
+}
+
+/** Repaints today's numbers and the goal lines. Leaves the saved list alone. */
+function renderTotals(): void {
   const day = dayFor(state, today);
   kcalEl.textContent = String(calories(day));
 
@@ -114,21 +134,33 @@ function render(): void {
     bar.hidden = !p.hasGoal;
     bar.classList.toggle("over", p.over > 0);
   }
+}
 
+/** Rebuilds the saved list. Only called when the list itself changed. */
+function renderSaved(): void {
   savedList.replaceChildren(...state.saved.map(savedRow));
   savedEmpty.hidden = state.saved.length > 0;
 }
 
+function render(): void {
+  renderTotals();
+  renderSaved();
+}
+
 function applyStep(key: AmountKey, sign: 1 | -1): void {
   const input = el<HTMLInputElement>(`${key}-amount`);
-  const step = parseStep(input.value, DEFAULT_STEP);
-  if (step === null) {
+  const command = stepCommand(input.value);
+  if (command.kind === "empty") {
+    adjustError.textContent = "Enter grams first.";
+    return;
+  }
+  if (command.kind === "invalid") {
     adjustError.textContent = `Enter grams between 0 and 2000 for ${key}.`;
     return;
   }
   adjustError.textContent = "";
   input.value = "";
-  commit(adjust(dayFor(state, today), key, sign * step));
+  commit((day) => adjust(day, key, sign * command.grams));
 }
 
 for (const key of AMOUNT_KEYS) {
@@ -138,7 +170,7 @@ for (const key of AMOUNT_KEYS) {
 
 el("drink-add").addEventListener("click", () => {
   adjustError.textContent = "";
-  commit(adjust(dayFor(state, today), "alcohol", STANDARD_DRINK_GRAMS));
+  commit((day) => adjust(day, "alcohol", STANDARD_DRINK_GRAMS));
 });
 
 savedForm.addEventListener("submit", (ev) => {
@@ -163,7 +195,7 @@ savedForm.addEventListener("submit", (ev) => {
   state = { ...state, saved: [...state.saved, item] };
   saveState(state);
   savedForm.reset();
-  render();
+  renderSaved();
 });
 
 goalsForm.addEventListener("submit", (ev) => {
@@ -181,7 +213,7 @@ goalsForm.addEventListener("submit", (ev) => {
   goalsError.textContent = "";
   state = { ...state, goals };
   saveState(state);
-  render();
+  renderTotals();
 });
 
 /** Rolls the numbers over at local midnight while the page stays open. */
@@ -189,7 +221,7 @@ function checkDayRollover(): void {
   const now = localDay();
   if (now === today) return;
   today = now;
-  render();
+  renderTotals();
 }
 
 function fillGoalsForm(): void {

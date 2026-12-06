@@ -6,6 +6,8 @@
   --accent: #5ac8a8;
   --over: #e8a33d;
   --danger: #e8705f;
+  /* Field boundaries: 3.6:1 on --card, 4.0:1 on --bg (WCAG 1.4.11 needs 3:1). */
+  --field-border: #6b7686;
   color-scheme: dark;
 }
 
@@ -120,7 +122,7 @@ progress.over {
 input {
   background: #0d0f15;
   color: var(--text);
-  border: 1px solid #2c3340;
+  border: 1px solid var(--field-border);
   border-radius: 0.5rem;
   padding: 0.55rem 0.6rem;
   font: inherit;
@@ -194,6 +196,7 @@ label {
 
 .saved li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   background: var(--card);
@@ -201,15 +204,23 @@ label {
   padding: 0.4rem 0.5rem 0.4rem 0.75rem;
 }
 
+/* The row wraps and the name shrinks, so nothing is clipped at 320px (WCAG 1.4.10). */
 .saved .name {
   font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .saved .macros {
   flex: 1 1 auto;
+  min-width: 0;
   font-size: 0.85rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.saved li button {
+  flex: 0 0 auto;
 }
 
 .error {

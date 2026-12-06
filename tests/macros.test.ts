@@ -14,10 +14,10 @@ import {
   macroProgress,
   migrateV1,
   parseGrams,
-  parseStep,
   progressFor,
   remainderText,
   setDay,
+  stepCommand,
   type DayTotals,
 } from "../src/macros";
 
@@ -196,6 +196,19 @@ describe("daily rollover", () => {
     const state = { ...emptyState(), days: { "2026-12-06": { protein: 10 } as DayTotals } };
     expect(dayFor(state, "2026-12-06")).toEqual(day({ protein: 10 }));
   });
+
+  it("puts a write on the day key read at write time, leaving the old day intact", () => {
+    const before = localDay(new Date(2026, 11, 6, 23, 59, 59));
+    const after = localDay(new Date(2026, 11, 7, 0, 0, 1));
+    let state = setDay(emptyState(), before, day({ protein: 120 }));
+
+    // What commit() does once the clock has crossed midnight: read the day key, then
+    // apply the change to that day rather than to a cached one.
+    state = setDay(state, after, adjust(dayFor(state, after), "protein", 25));
+
+    expect(state.days[after]).toEqual(day({ protein: 25 }));
+    expect(state.days[before]).toEqual(day({ protein: 120 }));
+  });
 });
 
 describe("parseGrams", () => {
@@ -210,20 +223,19 @@ describe("parseGrams", () => {
   ])("%s -> %s", (raw, want) => expect(parseGrams(raw as string)).toBe(want));
 });
 
-describe("parseStep", () => {
-  it("falls back to the default step for an empty field", () => {
-    expect(parseStep("", 5)).toBe(5);
-    expect(parseStep("   ", 5)).toBe(5);
+describe("stepCommand", () => {
+  it("reports an empty field as empty, so a press is a no-op with a hint", () => {
+    expect(stepCommand("")).toEqual({ kind: "empty" });
+    expect(stepCommand("   ")).toEqual({ kind: "empty" });
   });
 
   it("uses the typed amount", () => {
-    expect(parseStep("25", 5)).toBe(25);
+    expect(stepCommand("25")).toEqual({ kind: "ok", grams: 25 });
+    expect(stepCommand("0.5")).toEqual({ kind: "ok", grams: 0.5 });
   });
 
-  it("rejects junk, negatives and an explicit zero", () => {
-    expect(parseStep("abc", 5)).toBeNull();
-    expect(parseStep("-3", 5)).toBeNull();
-    expect(parseStep("0", 5)).toBeNull();
+  it("rejects junk, negatives, oversized values and an explicit zero", () => {
+    for (const raw of ["abc", "-3", "2001", "0"]) expect(stepCommand(raw)).toEqual({ kind: "invalid" });
   });
 });
 

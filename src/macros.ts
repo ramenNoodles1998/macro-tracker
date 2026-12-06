@@ -193,11 +193,19 @@ export function parseGrams(raw: string): number | null {
   return round1(n);
 }
 
-/** Like parseGrams, but an empty field means "use the default step". */
-export function parseStep(raw: string, fallback: number): number | null {
-  if (raw.trim() === "") return fallback;
-  const n = parseGrams(raw);
-  return n === null || n === 0 ? null : n;
+/** What a +/- press should do with whatever is typed in an amount field. */
+export type StepCommand = { kind: "ok"; grams: number } | { kind: "empty" } | { kind: "invalid" };
+
+/**
+ * Reads an amount field for a +/- press. An empty field is its own outcome, not a
+ * hidden default step: the caller turns it into a no-op plus a hint, so a press can
+ * never change a number the user did not type.
+ */
+export function stepCommand(raw: string): StepCommand {
+  if (raw.trim() === "") return { kind: "empty" };
+  const grams = parseGrams(raw);
+  if (grams === null || grams === 0) return { kind: "invalid" };
+  return { kind: "ok", grams };
 }
 
 /** Grams as a short string: `12` not `12.0`, `12.3` kept. */
