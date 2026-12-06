@@ -3,21 +3,105 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Macro Tracker</title>
+    <title>Macro Counter</title>
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <main>
-      <h1>Today</h1>
-      <p id="totals" aria-live="polite"></p>
-      <form id="add-form" novalidate>
-        <label>Food <input name="name" required /></label>
-        <label>Protein (g) <input name="protein" inputmode="decimal" /></label>
-        <label>Carbs (g) <input name="carbs" inputmode="decimal" /></label>
-        <label>Fat (g) <input name="fat" inputmode="decimal" /></label>
-        <button type="submit">Add</button>
-        <p id="form-error" role="alert"></p>
-      </form>
-      <ul id="entries"></ul>
+      <header class="today">
+        <h1>Today</h1>
+        <p class="kcal" aria-live="polite"><span id="kcal">0</span> <span class="unit">kcal</span></p>
+      </header>
+
+      <section class="numbers" aria-label="Today's numbers" aria-live="polite">
+        <article class="num" data-key="protein">
+          <h2>Protein</h2>
+          <p class="big"><span id="protein-value">0</span> <span class="unit">g</span></p>
+          <p class="goal" id="protein-goal"></p>
+          <progress id="protein-bar" max="100" value="0" aria-label="Protein goal progress"></progress>
+          <p class="note" id="protein-note"></p>
+          <div class="adjust">
+            <label class="visually-hidden" for="protein-amount">Protein grams to add or subtract</label>
+            <input id="protein-amount" inputmode="decimal" placeholder="5" autocomplete="off" />
+            <button id="protein-sub" type="button" aria-label="Subtract protein">−</button>
+            <button id="protein-add" type="button" aria-label="Add protein">+</button>
+          </div>
+        </article>
+
+        <article class="num" data-key="carbs">
+          <h2>Carbs</h2>
+          <p class="big"><span id="carbs-value">0</span> <span class="unit">g</span></p>
+          <p class="goal" id="carbs-goal"></p>
+          <progress id="carbs-bar" max="100" value="0" aria-label="Carbs goal progress"></progress>
+          <p class="note" id="carbs-note"></p>
+          <div class="adjust">
+            <label class="visually-hidden" for="carbs-amount">Carb grams to add or subtract</label>
+            <input id="carbs-amount" inputmode="decimal" placeholder="5" autocomplete="off" />
+            <button id="carbs-sub" type="button" aria-label="Subtract carbs">−</button>
+            <button id="carbs-add" type="button" aria-label="Add carbs">+</button>
+          </div>
+        </article>
+
+        <article class="num" data-key="fat">
+          <h2>Fat</h2>
+          <p class="big"><span id="fat-value">0</span> <span class="unit">g</span></p>
+          <p class="goal" id="fat-goal"></p>
+          <progress id="fat-bar" max="100" value="0" aria-label="Fat goal progress"></progress>
+          <p class="note" id="fat-note"></p>
+          <div class="adjust">
+            <label class="visually-hidden" for="fat-amount">Fat grams to add or subtract</label>
+            <input id="fat-amount" inputmode="decimal" placeholder="5" autocomplete="off" />
+            <button id="fat-sub" type="button" aria-label="Subtract fat">−</button>
+            <button id="fat-add" type="button" aria-label="Add fat">+</button>
+          </div>
+        </article>
+
+        <article class="num alcohol" data-key="alcohol">
+          <h2>Alcohol</h2>
+          <p class="big"><span id="alcohol-value">0</span> <span class="unit">g</span></p>
+          <p class="note">7 kcal/g · counts toward kcal, not a goal</p>
+          <button id="drink-add" type="button" class="wide">+ 1 standard drink (14 g)</button>
+          <div class="adjust">
+            <label class="visually-hidden" for="alcohol-amount">Alcohol grams to add or subtract</label>
+            <input id="alcohol-amount" inputmode="decimal" placeholder="14" autocomplete="off" />
+            <button id="alcohol-sub" type="button" aria-label="Subtract alcohol">−</button>
+            <button id="alcohol-add" type="button" aria-label="Add alcohol">+</button>
+          </div>
+        </article>
+      </section>
+
+      <p class="error" id="adjust-error" role="alert"></p>
+
+      <section aria-labelledby="saved-heading">
+        <h2 id="saved-heading">Saved foods</h2>
+        <ul id="saved-list" class="saved"></ul>
+        <p class="note" id="saved-empty">Nothing saved yet.</p>
+        <form id="saved-form" novalidate>
+          <label>Name <input name="name" autocomplete="off" required /></label>
+          <div class="grid4">
+            <label>Protein <input name="protein" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+            <label>Carbs <input name="carbs" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+            <label>Fat <input name="fat" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+            <label>Alcohol <input name="alcohol" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+          </div>
+          <button type="submit">Save food</button>
+          <p class="error" id="saved-error" role="alert"></p>
+        </form>
+      </section>
+
+      <section aria-labelledby="goals-heading">
+        <h2 id="goals-heading">Daily goals</h2>
+        <form id="goals-form" novalidate>
+          <div class="grid4">
+            <label>Protein <input name="protein" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+            <label>Carbs <input name="carbs" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+            <label>Fat <input name="fat" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+          </div>
+          <button type="submit">Save goals</button>
+          <p class="error" id="goals-error" role="alert"></p>
+        </form>
+        <p class="note">Leave a goal at 0 to track it without a target.</p>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

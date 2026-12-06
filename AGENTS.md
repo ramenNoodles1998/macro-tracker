@@ -17,3 +17,43 @@ needs a migration, never a silent reset.
 This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `scripts/gate.py`.
 
 ## Learned
+
+- 2026-12-06 — **Product principle: extremely simple.** This is a personal macro counter, not a
+  nutrition platform. One screen, no router, no framework, no accounts, no charts, no history UI.
+  Fewer features done well beats more features. Today's protein/carbs/fat/alcohol as four running
+  numbers, +/- adjustment, saved foods, three daily goals. Before adding anything, ask whether it
+  could be removed instead; if a feature needs a second screen or a new dependency, the answer is
+  no.
+- 2026-12-06 — Storage is versioned and migrations never drop data. v1 (`macro-tracker:entries:v1`,
+  a flat `Entry[]`) folds into v2 (`macro-tracker:state:v2`, `{version, days, saved, goals}`) where
+  each day holds running gram totals. Migration runs only when no v2 record exists, so it cannot
+  double-count, and the v1 key is left byte-for-byte intact as the backup. Anything read from
+  localStorage goes through `coerceState`, which is total: malformed input yields empty state
+  instead of throwing.
+- 2026-12-06 — Daily reset needs no scheduler: days are keyed by local date and an unseen key reads
+  as zeros. `main.ts` only re-checks `localDay()` on an interval and on `visibilitychange`.
+- 2026-12-06 — Gram numbers are clamped to `>= 0` and rounded to one decimal in `adjust()`, which is
+  the single place subtraction happens. That is what keeps a number from ever going negative.
+- 2026-12-06 — No DOM test environment is installed (vitest runs in node, no jsdom/happy-dom), so
+  `tests/markup.test.ts` guards the `index.html` element-id contract by reading the files as text.
+  It is the cheapest way to catch a missing `getElementById` target without adding a dependency.
+
+- 2026-12-06 — Product principle: this app is an **extremely simple** personal macro counter. One
+  screen, no router, no framework, no accounts, no charts, no history UI. Fewer features done well
+  beats more features. Before adding anything, ask whether it fits on the one screen; if it needs
+  navigation, it does not belong here.
+- 2026-12-06 — Build quirk: `tsconfig.json` sets `types: ["vitest/globals"]`, which excludes
+  `vite/client`, so `import "./style.css"` from `src/*.ts` fails `tsc --noEmit` with TS2882
+  (verified with the repo's own tsc 7.0.2). Reference CSS from `index.html` with
+  `<link rel="stylesheet">`, or add `"vite/client"` to the `types` array.
+- 2026-12-06 — `vitest.config.ts` sets no `environment` and neither jsdom nor happy-dom is
+  installed, so tests run in node. Keep unit tests DOM-free and test storage by passing a fake
+  `Storage` into the `store` parameter that `src/storage.ts` already exposes.
+- 2026-12-06 — Storage versioning rule in practice: an old key is a backup, not garbage. The v1 key
+  `macro-tracker:entries:v1` stays in place after migration to `macro-tracker:state:v2`; nothing
+  ever writes or deletes it. Presence of the newer key is what prevents a migration running twice.
+- 2026-12-06 — Correction to the bullet above about the v1 key: the implementation on
+  `agent/simple-macro-counter` copies the raw v1 JSON verbatim to `macro-tracker:entries:v1:backup`
+  and then removes `macro-tracker:entries:v1` (`src/storage.ts`, `loadState`). Either shape is
+  acceptable; the invariant that matters is that the original JSON string survives somewhere
+  untouched, and that the presence of the v2 key is what stops a second migration.
