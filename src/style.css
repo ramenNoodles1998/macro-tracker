@@ -1,3 +1,5 @@
+/* Dark is the default palette, so the look is unchanged where the OS says nothing or
+   asks for dark; the light block below only re-declares the tokens. */
 :root {
   --bg: #11131a;
   --card: #1b1f2a;
@@ -8,7 +10,33 @@
   --danger: #e8705f;
   /* Field boundaries: 3.6:1 on --card, 4.0:1 on --bg (WCAG 1.4.11 needs 3:1). */
   --field-border: #6b7686;
-  color-scheme: dark;
+  --field-bg: #0d0f15;
+  --button-bg: #2a3240;
+  --button-bg-hover: #36404f;
+  /* Ink on the accent fill: 9.3:1 on #5ac8a8. */
+  --accent-ink: #06130f;
+  color-scheme: light dark;
+}
+
+/* Light palette. Measured against the WCAG 2 formula: every text token is at least
+   4.5:1 on both --bg and --card (text 16.6/17.9, muted 6.8/7.3, over 5.9/6.4,
+   danger 6.0/6.5, --text on the button fill 14.5, white on --accent 5.3) and
+   --field-border is 3.7:1 on the field fill, so 1.4.11 still holds. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --text: #14171f;
+    --muted: #4e5764;
+    --accent: #1d7a5f;
+    --over: #8a5200;
+    --danger: #b4271a;
+    --field-border: #7b8593;
+    --field-bg: #ffffff;
+    --button-bg: #e3e7ee;
+    --button-bg-hover: #d4dae4;
+    --accent-ink: #ffffff;
+  }
 }
 
 * {
@@ -22,10 +50,15 @@ body {
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+/* max() keeps portrait identical to before: the left/right insets are 0 there, so the
+   padding stays 1rem and only the notch (landscape) and the home indicator win. */
 main {
   max-width: 34rem;
   margin: 0 auto;
-  padding: 1rem 1rem 3rem;
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  padding-bottom: max(3rem, calc(env(safe-area-inset-bottom, 0px) + 2rem));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
 }
 
 h1 {
@@ -120,17 +153,22 @@ progress.over {
 }
 
 input {
-  background: #0d0f15;
+  background: var(--field-bg);
   color: var(--text);
   border: 1px solid var(--field-border);
   border-radius: 0.5rem;
   padding: 0.55rem 0.6rem;
-  font: inherit;
+  font-family: inherit;
+  /* Explicit 1rem rather than inheriting the label's size: the form fields sit inside a
+     0.85rem <label>, and anything under 16px makes iOS Safari zoom the page on focus. */
+  font-size: 1rem;
+  /* 44px, the same minimum tap target as the buttons. */
+  min-height: 2.75rem;
   width: 100%;
 }
 
 button {
-  background: #2a3240;
+  background: var(--button-bg);
   color: var(--text);
   border: 0;
   border-radius: 0.5rem;
@@ -143,7 +181,7 @@ button {
 }
 
 button:hover {
-  background: #36404f;
+  background: var(--button-bg-hover);
 }
 
 button.wide {
@@ -153,7 +191,7 @@ button.wide {
 
 button.add {
   background: var(--accent);
-  color: #06130f;
+  color: var(--accent-ink);
 }
 
 button.remove {

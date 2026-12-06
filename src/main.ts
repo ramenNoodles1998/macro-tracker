@@ -236,3 +236,18 @@ document.addEventListener("visibilitychange", checkDayRollover);
 
 fillGoalsForm();
 render();
+
+/*
+ * Offline support. The worker is emitted only by a production build, so this is skipped
+ * under `npm run dev` (where it would just log a 404 on every reload). BASE_URL always
+ * ends in "/", which is what makes the URL right when the app is served from a sub-path.
+ */
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
+      // Registration rejects on an insecure origin, among other things. Offline caching
+      // is a bonus; failing to get it must not break the page.
+    });
+  });
+}
+

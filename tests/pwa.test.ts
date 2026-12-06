@@ -1,0 +1,194 @@
+/**
+ * Text-level guards for the Home Screen / offline contract. Vitest runs in node with no
+ * DOM (see tests/markup.test.ts for the same pattern), so every file is read as text and
+ * the manifest is parsed as JSON.
+ *
+ * vite.config.ts is imported as text on purpose: importing it as a module would pull
+ * node:fs/node:crypto/process into the typecheck program, and there is no @types/node.
+ */
+import html from "../index.html?raw";
+import manifestSrc from "../public/manifest.webmanifest?raw";
+import css from "../src/style.css?raw";
+import sw from "../src/sw.js?raw";
+import mainSrc from "../src/main.ts?raw";
+import viteConfig from "../vite.config.ts?raw";
+
+const count = (haystack: string, needle: string): number => haystack.split(needle).length - 1;
+
+describe("index.html head: installable on iOS", () => {
+  it("covers the notch without disabling pinch zoom", () => {
+    const viewport = /<meta name="viewport" content="([^"]+)"/.exec(html)?.[1] ?? "";
+    expect(viewport).toContain("width=device-width");
+    expect(viewport).toContain("viewport-fit=cover");
+    expect(viewport).not.toContain("user-scalable");
+    expect(viewport).not.toContain("maximum-scale");
+  });
+
+  it.each([
+    ['<meta name="apple-mobile-web-app-capable" content="yes" />', 1],
+    ['<meta name="apple-mobile-web-app-title" content="Macros" />', 1],
+    ['<meta name="apple-mobile-web-app-status-bar-style" content="default" />', 1],
+    ['<meta name="color-scheme" content="light dark" />', 1],
+    ['<link rel="manifest" href="/manifest.webmanifest" />', 1],
+    ['<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png" />', 1],
+  ])("declares %s exactly %i time(s)", (tag, times) => {
+    expect(count(html, tag)).toBe(times);
+  });
+
+  it("never uses the black-translucent status bar, which cannot be legible in both schemes", () => {
+    expect(html).not.toContain("black-translucent");
+  });
+
+  it("gives a theme colour for each scheme", () => {
+    expect(html).toContain('<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6f9" />');
+    expect(html).toContain('<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#11131a" />');
+    expect(count(html, 'name="theme-color"')).toBe(2);
+  });
+
+  it("still loads the stylesheet and entry module from the same paths", () => {
+    expect(html).toContain('href="/src/style.css"');
+    expect(html).toContain('src="/src/main.ts"');
+  });
+});
+
+describe("public/manifest.webmanifest", () => {
+  const manifest = JSON.parse(manifestSrc) as {
+    name: string;
+    short_name: string;
+    id: string;
+    start_url: string;
+    scope: string;
+    display: string;
+    theme_color: string;
+    icons: { src: string; sizes: string; type: string }[];
+  };
+
+  it("is named Macros and opens standalone with a theme colour", () => {
+    expect(manifest.name).toBe("Macros");
+    expect(manifest.short_name).toBe("Macros");
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.theme_color).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it("declares the 180x180 PNG icon", () => {
+    expect(manifest.icons).toHaveLength(1);
+    expect(manifest.icons[0]).toMatchObject({ sizes: "180x180", type: "image/png" });
+  });
+
+  it("keeps every URL relative, because public/ files get no base substitution", () => {
+    const urls = [manifest.id, manifest.start_url, manifest.scope, ...manifest.icons.map((i) => i.src)];
+    for (const url of urls) expect(url.startsWith("./")).toBe(true);
+    expect(manifestSrc).not.toContain("%");
+  });
+});
+
+describe("src/style.css: phone layout", () => {
+  it.each(["safe-area-inset-top", "safe-area-inset-right", "safe-area-inset-bottom", "safe-area-inset-left"])(
+    "pads for env(%s)",
+    (inset) => {
+      expect(css).toContain(`env(${inset}`);
+    },
+  );
+
+  it("respects the OS colour scheme", () => {
+    expect(css).toContain("color-scheme: light dark");
+    expect(css).toContain("@media (prefers-color-scheme: light)");
+    expect(css).not.toContain("color-scheme: dark;");
+  });
+
+  it("sizes fields at 16px so iOS does not zoom on focus", () => {
+    const rule = css.slice(css.indexOf("\ninput {"), css.indexOf("}", css.indexOf("\ninput {")));
+    expect(rule).toContain("font-size: 1rem");
+    expect(rule).not.toContain("font: inherit");
+    expect(rule).toContain("min-height: 2.75rem");
+  });
+
+  it("keeps buttons at a 44px tap target", () => {
+    const rule = css.slice(css.indexOf("\nbutton {"), css.indexOf("}", css.indexOf("\nbutton {")));
+    expect(rule).toContain("min-width: 2.75rem");
+    expect(rule).toContain("min-height: 2.75rem");
+  });
+
+  it("keeps the earlier accessibility fixes", () => {
+    expect(css).toContain("--field-border: #6b7686");
+    const savedRow = css.slice(css.indexOf(".saved li {"), css.indexOf("}", css.indexOf(".saved li {")));
+    expect(savedRow).toContain("flex-wrap: wrap");
+  });
+});
+
+describe("index.html inputs", () => {
+  it("marks every numeric field as decimal and leaves the name field alone", () => {
+    expect(count(html, 'inputmode="decimal"')).toBe(11);
+    const nameField = /<input name="name"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(nameField).not.toContain("inputmode");
+  });
+});
+
+describe("src/sw.js", () => {
+  it("handles the three lifecycle events", () => {
+    for (const event of ["install", "activate", "fetch"]) {
+      expect(sw).toContain(`self.addEventListener("${event}"`);
+    }
+  });
+
+  it("takes over immediately and drops this app's stale caches on activate", () => {
+    expect(sw).toContain("self.skipWaiting()");
+    expect(sw).toContain("self.clients.claim()");
+    expect(sw).toContain("caches.delete");
+    expect(sw).toContain('key.startsWith("macros-")');
+    expect(sw).toContain("key !== CACHE");
+  });
+
+  it("leaves the cache name and precache list to the build", () => {
+    expect(sw).toContain('const CACHE = "__CACHE_VERSION__"');
+    expect(sw).toContain('const PRECACHE = ["__PRECACHE__"]');
+    // Asset names are content-hashed, so no path may be hard-coded here.
+    expect(sw).not.toContain('"/assets');
+  });
+
+  it("prefers the network for navigations, so an online launch is never a stale build", () => {
+    expect(sw).toContain('request.mode === "navigate"');
+    expect(sw).toContain("fetch(request).catch(");
+  });
+
+  it("ignores non-GET and cross-origin traffic, and never reads app data", () => {
+    expect(sw).toContain('request.method !== "GET"');
+    expect(sw).toContain("self.location.origin");
+    expect(sw).not.toContain("localStorage");
+  });
+});
+
+describe("vite.config.ts", () => {
+  it("takes the base from VITE_BASE with a default of /", () => {
+    expect(viteConfig).toContain("loadEnv");
+    expect(viteConfig).toContain("VITE_BASE");
+    expect(viteConfig).toContain('normalizeBase(env.VITE_BASE ?? "/")');
+  });
+
+  it("emits sw.js from the template with a versioned cache name", () => {
+    expect(viteConfig).toContain("configResolved");
+    expect(viteConfig).toContain('fileName: "sw.js"');
+    expect(viteConfig).toContain("emitFile");
+    expect(viteConfig).toContain("macros-v1-");
+    expect(viteConfig).toContain("__CACHE_VERSION__");
+    expect(viteConfig).toContain("__PRECACHE__");
+  });
+
+  it("builds the precache list from the real bundle and public dir, prefixed with the base", () => {
+    expect(viteConfig).toContain("readdirSync");
+    expect(viteConfig).toContain("base + fileName");
+  });
+
+  it("stays out of the dev server", () => {
+    expect(viteConfig).toContain('apply: "build"');
+  });
+});
+
+describe("src/main.ts service worker registration", () => {
+  it("registers at the configured base, only in a production build, and never throws", () => {
+    expect(mainSrc).toContain("import.meta.env.PROD");
+    expect(mainSrc).toContain('"serviceWorker" in navigator');
+    expect(mainSrc).toContain("navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`)");
+    expect(mainSrc).toContain(".catch(");
+  });
+});
