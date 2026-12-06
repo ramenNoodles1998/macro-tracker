@@ -1,5 +1,5 @@
 import { emptyState, setDay, type AppState, type DayTotals } from "../src/macros";
-import { STATE_KEY, V1_KEY, loadState, saveState } from "../src/storage";
+import { CORRUPT_KEY, STATE_KEY, V1_KEY, loadState, saveState } from "../src/storage";
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -107,9 +107,31 @@ describe("loadState with malformed storage", () => {
     expect(loadState(store)).toEqual(emptyState());
   });
 
-  it("survives a v2 record of the wrong type", () => {
+  it("parks an unparsable v2 payload for recovery instead of dropping it", () => {
+    store.setItem(STATE_KEY, '{"days":{"2026-12-06":{"protein":120');
+    loadState(store);
+    expect(store.getItem(CORRUPT_KEY)).toBe('{"days":{"2026-12-06":{"protein":120');
+  });
+
+  it("survives a v2 record of the wrong type and keeps it", () => {
     store.setItem(STATE_KEY, '"hello"');
     expect(loadState(store)).toEqual(emptyState());
+    expect(store.getItem(CORRUPT_KEY)).toBe('"hello"');
+  });
+
+  it("falls back to migrating v1 when v2 is unreadable", () => {
+    store.setItem(STATE_KEY, "{broken");
+    store.setItem(V1_KEY, JSON.stringify(V1_ENTRIES));
+    const state = loadState(store);
+    expect(state.days["2026-12-06"]).toEqual(day({ protein: 16, carbs: 46, fat: 11 }));
+    expect(store.getItem(CORRUPT_KEY)).toBe("{broken");
+    expect(store.getItem(V1_KEY)).toBe(JSON.stringify(V1_ENTRIES));
+  });
+
+  it("does not create a corrupt record for readable state", () => {
+    saveState(setDay(emptyState(), "2026-12-06", day({ protein: 10 })), store);
+    loadState(store);
+    expect(store.getItem(CORRUPT_KEY)).toBeNull();
   });
 
   it("survives unparsable v1 JSON and leaves it in place for recovery", () => {

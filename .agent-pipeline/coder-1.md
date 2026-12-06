@@ -4,9 +4,22 @@ Branch: `agent/simple-macro-counter`. No pushes, no PR, no work on main.
 
 ## Input note
 
-`.agent-pipeline/research.md` does not exist and `.agent-pipeline/findings/` is empty
-(`.agent-pipeline/round` = 1). I read every file I changed and worked from the task requirements
-plus `AGENTS.md`. Where the two could conflict, `AGENTS.md` won — see "Decisions" below.
+`.agent-pipeline/research.md` did not exist when I started (`.agent-pipeline/round` = 1, and
+`.agent-pipeline/findings/` empty), so I read every file I changed and worked from the task
+requirements plus `AGENTS.md`. The researcher landed `research.md` while I was implementing; its
+addendum (section 11) reviews the files I had just written. I reconciled against it afterwards:
+
+- Its §4 id contract was superseded by the real ids, which it records correctly in §11. No change
+  needed.
+- §11 item 1 (v1 key removed after migration) no longer applies: I had already switched to leaving
+  the v1 key untouched, which matches both its §3 plan and `AGENTS.md`.
+- **§11 item 2 (the one flagged data risk) is fixed**: an unreadable v2 payload is now copied to
+  `macro-tracker:state:v2:corrupt` before anything replaces it, so a truncated write cannot
+  silently destroy the current day. Three tests cover it.
+- §11 item 3 (`<progress>` bars vs the simplicity budget) left as is, per its own "do not send the
+  work back over it".
+
+Where the task and `AGENTS.md` could conflict, `AGENTS.md` won — see "Decisions" below.
 
 ## What changed
 
@@ -18,7 +31,7 @@ plus `AGENTS.md`. Where the two could conflict, `AGENTS.md` won — see "Decisio
 | `index.html` | Rewritten as the one screen: four number cards, saved foods, goals. Static structure so `main.ts` stays thin. |
 | `src/style.css` | New. Linked from `index.html` (see "Decisions"). |
 | `tests/macros.test.ts` | Rewritten for the new API, 62 cases. |
-| `tests/storage.test.ts` | New, 17 cases. |
+| `tests/storage.test.ts` | New, 20 cases. |
 | `tests/markup.test.ts` | New, 40 cases: the `index.html` element-id contract plus an `innerHTML` guard. |
 | `tests/raw.d.ts` | New. Types `*?raw` imports locally so no dependency is added. |
 | `AGENTS.md` | Appended to `## Learned` only. Nothing above it touched. |
@@ -43,8 +56,10 @@ plus `AGENTS.md`. Where the two could conflict, `AGENTS.md` won — see "Decisio
    days stay in `state.days` and nothing renders them. `checkDayRollover` handles a page left open.
    Tests: `localDay`, "daily rollover" (3 cases).
 7. Storage — v1 flat array folds into per-day totals, migration runs only when v2 is absent, v1 is
-   never written or removed. Tests: `migrateV1` (8 cases incl. malformed/empty) and the whole
-   `storage.test.ts` (fresh install, migration, no double-count, unparsable v1/v2, throwing store).
+   never written or removed, and an unreadable v2 payload is parked under
+   `macro-tracker:state:v2:corrupt` rather than discarded. Tests: `migrateV1` (8 cases incl.
+   malformed/empty) and the whole `storage.test.ts` (fresh install, migration, no double-count,
+   unparsable v1/v2, corrupt-key recovery, throwing store).
 8. Principle recorded in `AGENTS.md` under `## Learned`, appended.
 
 ## Decisions
@@ -75,16 +90,16 @@ vite v8.4.1 building client environment for production...
 ✓ 7 modules transformed.
 dist/index.html                 5.60 kB │ gzip: 1.22 kB
 dist/assets/index-D_-vUzrW.css  2.65 kB │ gzip: 1.03 kB
-dist/assets/index-Ck6ytcDj.js   6.65 kB │ gzip: 2.70 kB
-✓ built in 63ms
+dist/assets/index-CMXSUQTL.js   6.79 kB │ gzip: 2.74 kB
+✓ built in 74ms
 
 $ npm test
 > vitest run
- ✓ tests/storage.test.ts (17 tests) 12ms
  ✓ tests/markup.test.ts (40 tests) 10ms
- ✓ tests/macros.test.ts (62 tests) 25ms
+ ✓ tests/storage.test.ts (20 tests) 11ms
+ ✓ tests/macros.test.ts (62 tests) 23ms
  Test Files  3 passed (3)
-      Tests  119 passed (119)
+      Tests  122 passed (122)
 ```
 
 No linter is configured in `package.json` beyond `tsc`, which the build runs.

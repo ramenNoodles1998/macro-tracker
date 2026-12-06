@@ -7,6 +7,8 @@ import { coerceState, emptyState, migrateV1, type AppState } from "./macros";
 export const V1_KEY = "macro-tracker:entries:v1";
 /** v2: the whole app state in one record. */
 export const STATE_KEY = "macro-tracker:state:v2";
+/** An unreadable v2 payload is parked here verbatim so it can be recovered by hand. */
+export const CORRUPT_KEY = "macro-tracker:state:v2:corrupt";
 
 function parse(raw: string | null): unknown {
   if (raw === null) return null;
@@ -17,17 +19,27 @@ function parse(raw: string | null): unknown {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /**
  * Loads the app state, migrating v1 data on first run.
  *
  * The presence of the v2 record is what prevents a second migration, so totals can
  * never be double-counted. The v1 data is never modified or deleted, which means a
- * failed migration is always recoverable.
+ * failed migration is always recoverable. A v2 record that cannot be read is copied
+ * to `CORRUPT_KEY` before it is replaced, so a truncated write does not silently
+ * destroy the current day.
  */
 export function loadState(store: Storage = localStorage): AppState {
   try {
-    const current = store.getItem(STATE_KEY);
-    if (current !== null) return coerceState(parse(current));
+    const currentRaw = store.getItem(STATE_KEY);
+    if (currentRaw !== null) {
+      const parsed = parse(currentRaw);
+      if (isRecord(parsed)) return coerceState(parsed);
+      store.setItem(CORRUPT_KEY, currentRaw);
+    }
 
     const legacy = store.getItem(V1_KEY);
     if (legacy === null) return emptyState();
