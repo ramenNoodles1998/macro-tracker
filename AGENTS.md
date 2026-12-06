@@ -109,3 +109,22 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   browser tries to install the HTML page as a worker and logs a MIME-type error on every reload.
   The emitting plugin is `apply: "build"`, so there is no worker in dev at all, and `vite preview`
   is where offline behaviour gets tested.
+- 2026-12-06 — Service-worker precache trap, measured not guessed: `cache.addAll(urls)` stores each
+  response under a request built from a *plain URL string*, which sends no `Origin` header, but the
+  browser fetches the module script and the `crossorigin` stylesheet in **CORS mode**, which does.
+  `vite preview` answers `Vary: Origin` (`curl -sI .../assets/index-*.css` → `Vary: Origin`), so the
+  stored entry is a non-matching variant and a variant-sensitive lookup misses: offline reload after
+  a single online visit died with `net::ERR_FAILED` on the CSS and JS, rendering an unstyled page of
+  zeros while localStorage still held the day. The fix is `cache.match(request, { ignoreVary: true })`
+  in `src/sw.js` — correct here because every precached URL is same-origin and content-hashed, so the
+  URL is the only identity that matters. Both lookups also go through `(await caches.open(CACHE))`
+  rather than the origin-wide CacheStorage search, which scans every cache on the origin and would
+  let a co-tenant app answer for our shell. Loading the page twice online hides the bug (the second
+  load re-stores the asset under an Origin-bearing request), which is why a casual manual check passes.
+- 2026-12-06 — A stub is only worth the fidelity it has: `scripts/check-sw.mjs` reported 14/14 on the
+  build that was broken above, because its fake Cache was a `Map` keyed by absolute URL and could not
+  model `Vary` at all. It now stores the request next to the response, honours `Vary`/`ignoreVary`,
+  and asks for subresources in `mode: "cors"` like a browser does — so it fails 17/19 on the old
+  worker and passes 19/19 on the fixed one. It self-starts `vite preview` (needs `--bypass-lock`:
+  vite 8 refuses a second preview per project) and runs as `npm run check:sw`, kept out of
+  `npm test` because it needs a build and a server. It still cannot replace a browser.

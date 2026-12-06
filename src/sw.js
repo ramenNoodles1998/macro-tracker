@@ -32,6 +32,30 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+/**
+ * Looks a URL up in this build's cache.
+ *
+ * Two deliberate details, both of which change behaviour:
+ *
+ * 1. It opens CACHE instead of using the origin-wide CacheStorage lookup, which searches
+ *    every cache on the origin in creation order. On a shared origin (the supported
+ *    `VITE_BASE=/macros/` sub-path layout) another app's entry for an overlapping URL
+ *    could otherwise answer for this app's shell, and the version in the cache name would
+ *    buy no read isolation at all.
+ *
+ * 2. `ignoreVary` is load-bearing, not tidy-up. A precache entry is stored from a plain
+ *    URL string, i.e. a request carrying no `Origin` header, but the browser asks for the
+ *    module script and the `crossorigin` stylesheet in CORS mode, which does send one. A
+ *    server that answers `Vary: Origin` (`vite preview` does) therefore treats the stored
+ *    response as a different variant, the lookup misses, and offline mode breaks on the
+ *    first reload after a single online visit. Every precached URL is same-origin and
+ *    content-hashed, so the URL is the only identity that means anything here.
+ */
+async function cached(target) {
+  const cache = await caches.open(CACHE);
+  return cache.match(target, { ignoreVary: true });
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -41,14 +65,14 @@ self.addEventListener("fetch", (event) => {
   // picks up the newest build (and therefore the newest asset names) instead of being
   // pinned to whatever was cached first.
   if (request.mode === "navigate") {
-    event.respondWith(fetch(request).catch(() => caches.match(SHELL).then((hit) => hit || Response.error())));
+    event.respondWith(fetch(request).catch(() => cached(SHELL).then((hit) => hit || Response.error())));
     return;
   }
 
   // Everything else is content-hashed and immutable, so a cache hit can never be a stale
   // version of that URL.
   event.respondWith(
-    caches.match(request).then(
+    cached(request).then(
       (hit) =>
         hit ||
         fetch(request).then((response) => {

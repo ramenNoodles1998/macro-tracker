@@ -151,6 +151,18 @@ describe("src/sw.js", () => {
     expect(sw).toContain("fetch(request).catch(");
   });
 
+  it("reads only this build's cache, and by URL alone so a Vary header cannot hide a hit", () => {
+    // A precache entry is stored from a plain URL string (no Origin header) while the
+    // browser asks for the module script and the crossorigin stylesheet in CORS mode
+    // (Origin set). Under `Vary: Origin`, which `vite preview` sends, a variant-sensitive
+    // lookup misses and the offline reload fails. Only the stub harness
+    // (scripts/check-sw.mjs) can exercise that; here the option itself is pinned.
+    expect(sw).toContain("ignoreVary: true");
+    expect(sw).toContain("caches.open(CACHE)");
+    // Both lookups go through the opened cache, never the origin-wide CacheStorage search.
+    expect(sw).not.toContain("caches.match");
+  });
+
   it("ignores non-GET and cross-origin traffic, and never reads app data", () => {
     expect(sw).toContain('request.method !== "GET"');
     expect(sw).toContain("self.location.origin");
