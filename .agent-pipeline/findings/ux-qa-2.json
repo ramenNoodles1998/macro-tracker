@@ -1,0 +1,28 @@
+{
+  "stage": "ux-qa",
+  "round": 2,
+  "findings": [
+    {
+      "category": "qa",
+      "severity": "P2",
+      "file": "tests/markup.test.ts",
+      "line": 42,
+      "rule": "css-fix-untested",
+      "title": "The two CSS fixes that unblocked this round have no regression guard, and the repo already has the cheap pattern for one",
+      "evidence": "Both round 1 blockers that were fixed in src/style.css are now correct in the browser (verified: field border 3.57:1 on the card / 4.03:1 on the page; documentElement.scrollWidth 320 == clientWidth 320 at a 320px viewport). Neither is covered by a test. `grep -rn \"style.css|field-border|flex-wrap\" tests/` returns exactly one hit, tests/markup.test.ts:42 `expect(html).toContain('href=\"/src/style.css\"')`, which only checks the <link> exists. So editing `--field-border` (src/style.css:10) back toward the old #2c3340, or dropping `flex-wrap: wrap` (src/style.css:199), `min-width: 0` or `flex: 0 0 auto` from `.saved`, re-introduces a WCAG 1.4.11 and a 1.4.10 failure with `npm test` and `npm run build` both still green - which is precisely how these two shipped in round 1. The round 2 commit did add source-level guards for the main.ts fixes (markup.test.ts: \"repaints only the numbers on a write\", \"restores focus after the saved list is rebuilt\", \"applies no hidden default step\", \"reads the local day inside commit\"), so the convention is established; style.css is the one changed file left unguarded. tests/raw.d.ts already declares `*?raw`, so `import css from \"../src/style.css?raw\"` needs no new dependency. Raised at P2 rather than P1 because the current code is verified correct and a CSS text assertion cannot check a real contrast ratio - it only pins the token.",
+      "suggested_fix": "Add to tests/markup.test.ts, alongside the existing main.ts guards: `import css from \"../src/style.css?raw\"` then assert `css` contains `--field-border: #6b7686` (with the computed-ratio comment that justifies the value) and that the `.saved li` block contains `flex-wrap: wrap`. Two assertions, no new dependency, and they fail if either fix is reverted.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 25,
+      "rule": "stale-step-placeholder",
+      "title": "The adjust fields still show a greyed \"5\" / \"14\" placeholder now that an empty field does nothing",
+      "evidence": "The implicit-default-step fix is confirmed working: with an empty field, one click of + and one of - leaves every counter at 0 and writes \"Enter grams first.\" into #adjust-error (measured for all four keys; #kcal stays 0). What is left over is the placeholder that used to advertise the removed default: index.html:25, :39, :53 still carry `placeholder=\"5\"` and :66 `placeholder=\"14\"`. Screenshot .agent-pipeline/qa/r2-saved-row-320.png shows all four fields rendering a greyed digit that now has no behaviour behind it, so the natural reading - \"the field already holds 5, pressing + adds 5\" - is wrong, and the correction appears in #adjust-error 1000+ px further down the page on a phone (that placement is the already-filed P2 adjust-error-offscreen, unchanged this round). Not a WCAG failure: the fields have real <label> elements (index.html:24 etc.), so the placeholder is not the accessible name, and the hint is in a role=\"alert\" node. Pure taste, listed only because it sits on the behaviour this round changed.",
+      "suggested_fix": "Drop the four placeholders, or set them to a neutral unit hint such as `placeholder=\"grams\"`, so nothing implies a pre-filled amount.",
+      "on_changed_lines": true
+    }
+  ]
+}

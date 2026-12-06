@@ -1,0 +1,38 @@
+{
+  "stage": "security",
+  "round": 1,
+  "findings": [
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 146,
+      "rule": "unbounded-name-input",
+      "title": "Saved-item name is length-capped on read but not on write, so an oversized name is stored verbatim for the session",
+      "evidence": "Asymmetric cap. `src/macros.ts:233` caps on the way in from storage: `return typeof value === \"string\" ? value.trim().slice(0, 80) : \"\";`. The input path has no equivalent: `src/main.ts:146` is `const name = field(savedForm, \"name\").trim();` and the field itself carries no limit (`index.html:80`: `<label>Name <input name=\"name\" autocomplete=\"off\" required /></label>` -- no `maxlength`). A 5000-character name is therefore persisted and rendered in-session, then silently truncated to 80 on the next load. Verified with an executed probe against the real module: `coerceState({version:2,days:{},saved:[{id:'a',name:'A'.repeat(5000)}],goals:{}})` yields `saved[0].name.length === 80` (1 assertion, passed), confirming the read-side cap exists while the write side does not. NOT an XSS issue: the name reaches the DOM only via `name.textContent = item.name` (src/main.ts:61) and `setAttribute(\"aria-label\", ...)`, never `innerHTML` -- a repo-wide grep for `innerHTML|outerHTML|insertAdjacentHTML|document.write|eval(|new Function` matched only the assertions in `tests/markup.test.ts:48-50`. Real impact is limited to layout breakage and wasted localStorage quota, self-inflicted by the single local user, which is why this is P3 and not a blocker.",
+      "suggested_fix": "Add `maxlength=\"80\"` to the name input in index.html and reuse the same 80-character cap in main.ts (export `sanitizeName` from macros.ts and call it on submit) so the input and storage boundaries agree on one number.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "src/macros.ts",
+      "line": 240,
+      "rule": "saved-id-collision",
+      "title": "Saved-item id fallback can collide with a stored literal id, making one Delete remove two rows",
+      "evidence": "`src/macros.ts:240` synthesises a positional id when one is missing: `const id = typeof src[\"id\"] === \"string\" && src[\"id\"] !== \"\" ? src[\"id\"] : `saved-${index}`;`. Deletion matches on that id (`src/main.ts:84`: `state.saved.filter((s) => s.id !== item.id)`), so two items sharing an id are both removed by one click. Reproduced with an executed probe against the real module: `coerceState({version:2,days:{},goals:{},saved:[{name:'A'},{id:'saved-0',name:'B'}]})` returns ids `[\"saved-0\",\"saved-0\"]` -- collision `true` (test passed, logged output). Reaching this requires a hand-edited localStorage record (the normal path uses `crypto.randomUUID()` at src/main.ts:158, which does not collide), and the blast radius is one extra deleted row in the user's own browser with no integrity or confidentiality impact, so it is a robustness nit rather than a defect worth blocking.",
+      "suggested_fix": "Make the fallback id unambiguous, e.g. prefix it with something the UUID path cannot produce and the user cannot supply, or drop rows with a missing id instead of synthesising one.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "index.html",
+      "rule": "missing-csp",
+      "title": "No Content-Security-Policy meta tag; defence in depth only, nothing in the current code needs it",
+      "evidence": "`index.html` has no `<meta http-equiv=\"Content-Security-Policy\">`; the only `<head>` resource is the first-party `<link rel=\"stylesheet\" href=\"/src/style.css\" />` (index.html:7). This is explicitly not an exploitable finding today: the app makes zero network calls (grep for `fetch(|XMLHttpRequest|WebSocket|import(` across src/ and index.html matched nothing), has no inline event handlers or inline script, no `javascript:` URLs, no `postMessage` or `storage` listeners, and no HTML-injection sink at all. A CSP would only cap the blast radius of a future change that introduced one. Flagged at P3 because the absence of a line is pre-existing rather than introduced here, and because adding a security header to a no-server static page arguably works against the task's explicit simplicity mandate -- a reasonable decision is to decline this and keep the one screen as-is.",
+      "suggested_fix": "Optional, and reasonable to decline for simplicity: add `<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; object-src 'none'; base-uri 'none'\">`. Verify `npm run dev` still works, since Vite's dev server injects its own client script.",
+      "on_changed_lines": false
+    }
+  ]
+}

@@ -1,0 +1,138 @@
+{
+  "stage": "ux-qa",
+  "round": 1,
+  "findings": [
+    {
+      "category": "accessibility",
+      "severity": "P1",
+      "file": "src/main.ts",
+      "line": 118,
+      "rule": "focus-lost-on-saved-list-rerender",
+      "title": "Adding or deleting a saved food throws keyboard focus to <body>",
+      "evidence": "Playwright, chromium 159 headless, dev server on :5173, state seeded with two saved items. Focused '#saved-list li:first-child button.add' (accessible name \"Add Chicken bowl to today\") and pressed Enter. Result: the add works (#protein-value 0 -> 40) but document.activeElement becomes BODY (check KB-focus-after-add: \"activeElement=BODY label=null isBody=true\"). Same with Delete: \"KB-focus-after-delete :: Enter on Delete -> activeElement=BODY isBody=true\". Control check on a static button passes: \"KB-focus-after-plus :: activeElement after Enter on #protein-add = #protein-add\". Cause is src/main.ts:118 `savedList.replaceChildren(...state.saved.map(savedRow))` inside render(): every commit discards the <li> that owns focus and builds new nodes. Consequence for a keyboard or screen-reader user: after each one-tap add they must Tab past 14 controls (measured tab order: protein-amount, protein-sub, protein-add, carbs-amount, carbs-sub, carbs-add, fat-amount, fat-sub, fat-add, drink-add, alcohol-amount, alcohol-sub, alcohol-add, then the first saved row) to add a second item. research.md section 4 called this out as required behaviour: \"After a delete, the <ul> is rebuilt, so move focus to the next remaining item's Delete button, or to the Saved items heading\". Full log: .agent-pipeline/qa/acceptance-results.json. WCAG 2.2 SC 2.4.3 Focus Order (A).",
+      "suggested_fix": "In render(), record the id/aria-label of document.activeElement before replaceChildren and restore focus to the equivalent new node afterwards; when the activated row no longer exists (delete), focus the next remaining row's Delete button, or the #saved-heading with tabindex=\"-1\" when the list is empty. Cheaper alternative: for Add, do not rebuild the list at all (only the numbers changed) by splitting render() into renderTotals() and renderSaved().",
+      "on_changed_lines": true
+    },
+    {
+      "category": "accessibility",
+      "severity": "P1",
+      "file": "src/style.css",
+      "line": 195,
+      "rule": "saved-row-overflow-320",
+      "title": "Saved-food row clips its Add/Delete labels and forces horizontal scrolling at 320px",
+      "evidence": "Viewport 320x740, one saved item named \"Chicken bowl with brown rice\" (28 chars, realistic). Measured: document.documentElement.scrollWidth = 323 vs clientWidth = 320, and window.scrollTo(500,0) leaves window.scrollX = 3, so the page really scrolls sideways. Elements whose content exceeds their box: UL#saved-list (307 vs 288), LI (307 vs 288), BUTTON.add (scrollWidth 50 vs clientWidth 44), BUTTON.remove (scrollWidth 67 vs clientWidth 40). Screenshot .agent-pipeline/qa/saved-row-320-clipped.png shows the \"Add\" label cut mid-glyph and \"Delete\" rendered as a clipped fragment spilling over the card edge; .agent-pipeline/qa/mobile-320.png shows the same row in context. `.saved li` (src/style.css:195) is `display:flex` and `.saved .name` (src/style.css:204) has no `min-width:0`, `flex-shrink`, or wrapping, so the two buttons are squeezed below their content width instead of the row wrapping. Worse with a longer name: a 200-char name pushes document.scrollWidth to 2749px at a 900px viewport and parks Add/Delete ~1500px off screen (.agent-pipeline/qa/long-name-overflow.png). WCAG 2.1/2.2 SC 1.4.10 Reflow (AA): content must not require horizontal scrolling at 320 CSS px. For comparison, text zoom is fine: at 640px with root font-size 32px (200%) scrollWidth == clientWidth == 640.",
+      "suggested_fix": "Let the row wrap and let the name shrink: `.saved li { flex-wrap: wrap }` plus `.saved .name { min-width: 0; overflow-wrap: anywhere }`, and give the buttons `flex: 0 0 auto`. Cap the stored name length as well (see saved-name-length-unbounded).",
+      "on_changed_lines": true
+    },
+    {
+      "category": "accessibility",
+      "severity": "P1",
+      "file": "src/style.css",
+      "line": 123,
+      "rule": "input-boundary-contrast",
+      "title": "Text-field boundaries are 1.3:1 against their background, below the 3:1 non-text contrast minimum",
+      "evidence": "Computed in the browser on the rendered page. #protein-amount: border-color rgb(44,51,64) (#2c3340) against the card background rgb(27,31,42) (#1b1f2a) = 1.30:1; the field fill rgb(13,15,21) (#0d0f15) against the same card = 1.16:1. Both are the only visual cues that a text field exists there, because the four adjust inputs have `class=\"visually-hidden\"` labels (index.html:24, 38, 52, 65) and only a placeholder glyph. Author-styled, so the 1.4.11 user-agent exception does not apply (src/style.css:120-127 sets background, border and radius). Needed: 3:1. The same border is used by the saved-food and goals form fields. axe-core does not test boundary contrast, which is why axe reported 0 violations (text contrast itself is fine: muted #9aa3b2 on #1b1f2a = 6.47:1, Delete #e8705f on card = 5.42:1, Add #06130f on #5ac8a8 = 9.26:1 - all AA). WCAG 2.1/2.2 SC 1.4.11 Non-text Contrast (AA).",
+      "suggested_fix": "Raise the field border to at least 3:1 against the surrounding card, e.g. `border: 1px solid #6b7686` (\u22483.2:1 on #1b1f2a) and keep it consistent for the form fields. Recheck with the same computed-ratio snippet in .agent-pipeline/qa/diagnostics.log.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P2",
+      "file": "index.html",
+      "line": 73,
+      "rule": "adjust-error-offscreen",
+      "title": "Rejected adjust input shows its error far below the control, off screen on a phone",
+      "evidence": "Viewport 320x740. Typed \"abc\" into #protein-amount and clicked #protein-add. #adjust-error correctly reads \"Enter grams between 0 and 2000 for protein.\" but it is the single shared node after all four cards (index.html:73): measured document offsets errTop = 1079px while the protein card top = 94px, viewport height 740, and `inViewportNow = false`. A sighted phone user presses + and sees nothing change and no reason why; only the role=\"alert\" announcement reaches a screen reader. Same for carbs and fat.",
+      "suggested_fix": "Either render the message inside the card that produced it (one `.error` per `.num`, keeping role=\"alert\"), or scroll/flash the shared node, or mark the field with aria-invalid and a red border so the feedback is adjacent to the control.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 25,
+      "rule": "implicit-default-step",
+      "title": "An empty adjust field silently adds 5 g, and the alcohol placeholder promises 14",
+      "evidence": "Measured per key with an empty field and one click of the + button: protein placeholder \"5\" -> 5; carbs \"5\" -> 5; fat \"5\" -> 5; alcohol placeholder \"14\" -> 5 (diagnostics line \"C) empty + default step\"). src/main.ts:25 `const DEFAULT_STEP = 5` feeds parseStep (src/macros.ts:197), so a blank field is treated as 5 g for every counter while index.html:66 advertises 14 for alcohol. Two problems: the number changes without the user having asked for an amount, and the only hint is a placeholder, which readers normally interpret as \"what to type here\", not \"what happens if you leave it empty\". research.md section 9 item 4 chose the opposite default: \"Blank adjust input on +/-? No-op with a hint, no implicit default step.\"",
+      "suggested_fix": "Make a blank field a no-op with the hint \"Enter grams first.\" in the error node (as planned), or keep the step but label it on the buttons (\"+5 g\") and set the alcohol default to STANDARD_DRINK_GRAMS so the placeholder and the behaviour agree.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P2",
+      "file": "index.html",
+      "line": 25,
+      "rule": "enter-key-no-op-in-adjust",
+      "title": "Pressing Enter in an adjust field does nothing",
+      "evidence": "Typed \"20\" into #carbs-amount and pressed Enter: #carbs-value unchanged and the field still holds \"20\" (diagnostics line \"G) Enter in #carbs-amount\"). The adjust inputs are not inside a <form> and no keydown handler exists in src/main.ts, so the natural type-then-Enter flow silently fails and the user must Tab twice to reach +. Everything is still reachable by keyboard, so this is not a WCAG failure, but it is the fastest path for the app's most frequent action.",
+      "suggested_fix": "Add a keydown listener on each `#{key}-amount` input: Enter -> applyStep(key, 1), Shift+Enter or ArrowDown -> applyStep(key, -1). Four lines in the existing loop at src/main.ts:134-137.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "functionality",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 162,
+      "rule": "saved-name-length-unbounded",
+      "title": "Saved-food name is uncapped on save but truncated to 80 chars on load, so the name changes behind the user's back",
+      "evidence": "Saved a food whose name is 200 characters. Immediately after saving: stored name length 200, rendered length 200, document.scrollWidth 2749 at a 900px viewport (.agent-pipeline/qa/long-name-overflow.png). After reload: stored 200 but rendered 80, because sanitizeName (src/macros.ts:232-233) does `.trim().slice(0, 80)` on read while the save path (src/main.ts:146-163) applies no cap. The next commit writes the in-memory 80-char name back, so the stored value silently changes too. research.md section 4 specified \"Saved item names: trimmed, required, max 40 characters\".",
+      "suggested_fix": "Apply one shared cap in src/macros.ts (a `normalizeName()` used by both the save path and sanitizeName) and reject or trim at submit time with a visible message, so what the user sees is what is stored.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 126,
+      "rule": "zero-rejected-message",
+      "title": "Entering 0 is rejected with a message that says 0 is allowed",
+      "evidence": "Typed \"0\" into #carbs-amount and clicked #carbs-add: #adjust-error reads \"Enter grams between 0 and 2000 for carbs.\" while 0 is exactly what was entered. parseStep returns null for 0 (src/macros.ts:197-201) but the message at src/main.ts:126 states the inclusive range. Also the message uses the raw key name, so the sentence for carbs reads \"...for carbs.\" but for protein \"...for protein.\" with no capitalisation.",
+      "suggested_fix": "Say \"Enter grams above 0 and up to 2000.\" and capitalise the macro name, or treat 0 as a harmless no-op.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 181,
+      "rule": "stale-goals-error",
+      "title": "The goals error stays on screen after the user has moved on",
+      "evidence": "Submitted a goal of -5 -> #goals-error \"protein goal must be grams between 0 and 2000.\" Then performed an unrelated successful action (typed 10, clicked #protein-add): #goals-error still reads the same message (diagnostics line \"E) goals error after an unrelated successful action\"). It is only cleared by another goals submit (src/main.ts:181). #adjust-error and #saved-error do clear on their next success.",
+      "suggested_fix": "Clear the form's error on `input` within that form, or clear both form errors at the top of commit().",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 21,
+      "rule": "added-complexity-vs-principle",
+      "title": "Progress bars, a confirm() dialog and a 30s timer are more machinery than the \"extremely simple\" principle asks for",
+      "evidence": "Three additions beyond the brief, all working, none required: four <progress> bars (index.html:21, 35, 49) which research.md section 10 listed under \"deliberately NOT built - no charts, graphs, rings or progress bars\"; `window.confirm(\"Delete \\\"<name>\\\"?\")` on saved-food delete (src/main.ts:89), i.e. a modal in an app whose plan says \"no modals\", for an action that is one re-save to undo; and `window.setInterval(checkDayRollover, 30_000)` (src/main.ts:202) alongside the visibilitychange listener that already covers the realistic case. The rollover itself works - verified with a fake clock at 2026-12-06T23:59:30, protein 42 g, fast-forwarded 70s: #protein-value becomes 0 and the stored day 2026-12-06 is retained. Not blocking; listed because the brief ranks simplicity first and because research.md section 11 item 3 also flagged the bars as the first thing to cut.",
+      "suggested_fix": "If anything is trimmed, drop the <progress> bars (the \"38 g left\" text already carries the information) and the confirm() dialog, and keep only the visibilitychange rollover check.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "accessibility",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 26,
+      "rule": "plus-minus-label-in-name",
+      "title": "The +/- buttons' visible glyph is not part of their accessible name",
+      "evidence": "axe-core 4.x (all rules, chromium 159) returns 0 violations at 900px and at 320px, but reports two 'incomplete' results needing human review: label-content-name-mismatch on #protein-sub, #protein-add, #carbs-sub, #carbs-add, #fat-sub, #fat-add, #alcohol-sub, #alcohol-add (visible text \"+\" / \"\u2212\" vs accessible name \"Add protein\" / \"Subtract protein\"), and color-contrast on the four \"\u2212\" buttons, which I verified manually as passing (#f2f4f8 on #2a3240). Reviewed: SC 2.5.3 Label in Name concerns visible text labels, and \"+\"/\"\u2212\" are symbols rather than words, so I am not calling it a failure; the practical cost is that a voice-control user saying \"click plus\" will not match. Raw output: /tmp/uxqa/axe-desktop.json, /tmp/uxqa/axe-mobile.json.",
+      "suggested_fix": "Optional: name the buttons \"+ protein\" / \"\u2212 protein\", or add a visually-hidden text node after the glyph so the visible string is contained in the accessible name.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "accessibility",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 16,
+      "rule": "overlapping-live-regions",
+      "title": "Two polite live regions both update on every action, and one of them wraps all 13 adjust controls",
+      "evidence": "Enumerated at runtime: `P.kcal` (index.html:13) and `SECTION.numbers` (index.html:16), the latter containing 13 inputs/buttons. One click of + updates the value, the goal line, the remainder note and the kcal line, so a screen reader hears the kcal figure from one region and three fragments from the other. research.md section 8 warned against \"a second live region competing\" with the totals region. Headings and labels are otherwise clean: h1 Today then h2 Protein/Carbs/Fat/Alcohol/Saved foods/Daily goals, zero unlabelled inputs, zero buttons without an accessible name, no duplicate ids.",
+      "suggested_fix": "Keep one polite region. Either move aria-live to a wrapper that holds only the four numbers and the kcal line, or leave it on `#today`-style summary text and drop it from the section that contains the controls.",
+      "on_changed_lines": true
+    }
+  ]
+}
