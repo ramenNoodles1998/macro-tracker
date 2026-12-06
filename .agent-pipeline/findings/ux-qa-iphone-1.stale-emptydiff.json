@@ -1,0 +1,122 @@
+{
+  "stage": "ux-qa",
+  "round": 1,
+  "findings": [
+    {
+      "category": "qa",
+      "severity": "P0",
+      "file": "index.html",
+      "rule": "iphone-pwa-change-absent",
+      "title": "None of the iPhone/PWA work exists on agent/iphone-pwa; the branch is functionally identical to its base",
+      "evidence": "`git diff --stat agent/simple-macro-counter -- src index.html README.md public vite.config.ts package.json` prints nothing (no implementation file differs from the base branch). The only diff against the base is `.agent-pipeline/round | 2 +- `. The upstream stages left no artefacts either: `.agent-pipeline/research-iphone.md` and `.agent-pipeline/coder-iphone-1.md` do not exist (confirmed by directory listing). Scripted acceptance run `.agent-pipeline/qa/iphone-checks.mjs` (Playwright 1.65.2 + axe-core 4.14.1 from /tmp/uxqa, iPhone SE 375x667 @2x and Pro Max 430x932 @3x, touch + isMobile, against vite dev :5173, vite preview :4173 and a VITE_BASE=/macros/ build at :4273/macros/) reports 29/66 passed, 37 failed — full output in .agent-pipeline/qa/iphone-results.json and /tmp/uxqa/logs/iphone-run.log. Every one of requirements 1-5 fails. Baseline gate is still green (`npm test` 3 files/129 tests, `npm run build` clean), so nothing regressed; the work was simply never done.",
+      "suggested_fix": "Run the research and coder stages for this task before QA. The per-requirement findings below are the checklist, and .agent-pipeline/qa/iphone-checks.mjs re-runs the whole acceptance suite with `PLAYWRIGHT_BROWSERS_PATH=/tmp/uxqa/browsers node .agent-pipeline/qa/iphone-checks.mjs`.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "qa",
+      "severity": "P0",
+      "file": "index.html",
+      "line": 5,
+      "rule": "missing-web-app-manifest",
+      "title": "Requirement 1: no web app manifest, so the app cannot be installed to the Home Screen as a standalone app",
+      "evidence": "`.agent-pipeline/qa/iphone-head-meta.json` records `\"manifestHref\": null` — there is no `<link rel=\"manifest\">` anywhere in the document head (index.html lines 3-7 contain only charset, viewport, title and the stylesheet link). Check R1.1 FAIL: 'NO <link rel=\"manifest\"> in document head'. Probing the conventional path is also negative — check R1.2b FAIL: `GET /manifest.webmanifest -> HTTP 200 content-type=\"text/html\" parsesAsJson=false firstBytes=\"<!doctype html><html lang=\"en\">  <head\"`; the 200 is vite preview's SPA fallback serving index.html, not a manifest. `dist/` after `npm run build` contains only index.html and assets/ (`find dist -type f`). Consequently there is no `name: \"Macros\"`, no `display: \"standalone\"` and no `theme_color` (checks R1.2, R1.3 FAIL).",
+      "suggested_fix": "Add public/manifest.webmanifest with at least {\"name\":\"Macros\",\"short_name\":\"Macros\",\"display\":\"standalone\",\"theme_color\":\"#11131a\",\"background_color\":\"#11131a\",\"start_url\":\".\",\"icons\":[...]} and link it from index.html with a base-relative href so requirement 4 holds.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "qa",
+      "severity": "P0",
+      "file": "public/apple-touch-icon.png",
+      "rule": "missing-apple-touch-icon",
+      "title": "Requirement 1: no 180x180 apple-touch-icon, so the Home Screen icon falls back to a screenshot of the page",
+      "evidence": "Check R1.9 FAIL: `public/apple-touch-icon.png exists=false`; the repo has no `public/` directory at all (verified by existence probe and by `ls` of the repo root). Check R1.4 FAIL: `NO <link rel=\"apple-touch-icon\">; GET /apple-touch-icon.png -> HTTP 200 content-type=\"text/html\" isPng=false firstBytes=\"<!doctype html><htm\"` — the 200 is the SPA fallback, and PNG IHDR parsing confirms the body is not a PNG. `.agent-pipeline/qa/iphone-head-meta.json` records `\"appleIcon\": null`.",
+      "suggested_fix": "Commit a real 180x180 PNG at public/apple-touch-icon.png and reference it with `<link rel=\"apple-touch-icon\" href=\"...180x180.png\">`. Verify the served bytes start with the PNG signature and that IHDR reads 180x180, not just that the URL returns 200 (vite preview's fallback makes a bare status check meaningless).",
+      "on_changed_lines": false
+    },
+    {
+      "category": "ux",
+      "severity": "P1",
+      "file": "index.html",
+      "line": 3,
+      "rule": "missing-apple-meta-tags",
+      "title": "Requirement 1: apple-mobile-web-app-capable, -title and -status-bar-style meta tags and theme-color are all absent",
+      "evidence": "`.agent-pipeline/qa/iphone-head-meta.json`: `\"capable\": null, \"mobileWebAppCapable\": null, \"title\": null, \"statusBar\": null, \"themeColors\": []`. Checks R1.5, R1.6, R1.7 and R1.8 all FAIL; R1.8 detail: 'no <meta name=\"theme-color\"> at all, so the iOS status bar / title bar is unstyled'. Without a status-bar style and a theme colour the installed app shows the default status bar over the app's near-black background (--bg: #11131a, src/style.css:2), and the requirement asks specifically for a style that works in both light and dark mode.",
+      "suggested_fix": "Add `<meta name=\"apple-mobile-web-app-capable\" content=\"yes\">`, `<meta name=\"apple-mobile-web-app-title\" content=\"Macros\">`, `<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\">` (which pairs with the viewport-fit=cover and safe-area work), plus two media-scoped theme-color metas so the chrome colour tracks prefers-color-scheme.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "qa",
+      "severity": "P0",
+      "file": "index.html",
+      "rule": "no-offline-service-worker",
+      "title": "Requirement 2: the app does not work offline at all — no service worker exists and an offline reload renders a blank page",
+      "evidence": "Reproduction against the production preview build (http://localhost:4173/): seeded today's totals, confirmed online render `#protein-value` = 112, then `context.setOffline(true)` and reload. `.agent-pipeline/qa/iphone-offline-result.json`: `{\"onlineProtein\":\"112\",\"offlineErr\":\"page.reload: net::ERR_INTERNET_DISCONNECTED\",\"offlineBody\":{\"error\":\"page.evaluate: Execution context was destroyed...\"}}`. Screenshot `.agent-pipeline/qa/iphone-offline-reload.png` is a completely blank white page. `.agent-pipeline/qa/iphone-sw-state.json`: `{\"supported\":true,\"count\":0,\"scopes\":[],\"controller\":null}` — zero registrations. Check R2.2 FAIL: `CacheStorage keys=[]`. Check R2.4 FAIL: no service worker source at any of public/sw.js, public/service-worker.js, sw.js, service-worker.js, src/sw.js, src/sw.ts. Check R2.5 therefore cannot be evaluated: there is no cache name to version and no activate handler to delete old caches.",
+      "suggested_fix": "Add a hand-written service worker (no Workbox, no vite-plugin-pwa) that precaches the built shell, uses a cache name containing a version string, and in `activate` deletes every cache key that is not the current one. Register it from src/main.ts at a base-aware URL. The precache list must be generated against the build output so hashed asset filenames are included.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "qa",
+      "severity": "P0",
+      "file": "vite.config.ts",
+      "rule": "vite-base-env-ignored",
+      "title": "Requirement 4: VITE_BASE is ignored, so a sub-path deployment serves a broken page",
+      "evidence": "Check R4.1 FAIL: `vite.config.ts exists=false` (`ls vite.config.*` -> No such file or directory), so Vite uses its default base of \"/\" and the environment variable has no effect. Proof the variable is inert: `VITE_BASE=/macros/ npx vite build --outDir dist-macros` emits `src=\"/assets/index-CXzxKwlt.js\"` and `href=\"/assets/index-2xnW9kRR.css\"` — byte-identical asset paths to the default build, with no /macros/ prefix. Serving that build under the sub-path gives check R4.2 FAIL: `VITE_BASE=/macros/ build served at http://localhost:4273/macros/: #kcal=0, script src=[\"/assets/index-CXzxKwlt.js\"], failed requests=[\"http://localhost:4273/assets/index-CXzxKwlt.js HTTP 404\",\"...net::ERR_ABORTED\",\"http://localhost:4273/assets/index-2xnW9kRR.css HTTP 404\",\"...net::ERR_ABORTED\"]` — both the script and the stylesheet 404, so the page is unstyled and dead (screenshot .agent-pipeline/qa/iphone-subpath-macros.png). Full request log in .agent-pipeline/qa/iphone-subpath-result.json.",
+      "suggested_fix": "Add vite.config.ts with `base: process.env.VITE_BASE ?? \"/\"`. Then make the manifest link, the icon link, the service worker registration URL and the service worker's own precache list all resolve against that base (import.meta.env.BASE_URL in app code, and a base-relative href in index.html) rather than hard-coding \"/\".",
+      "on_changed_lines": false
+    },
+    {
+      "category": "ux",
+      "severity": "P1",
+      "file": "index.html",
+      "line": 5,
+      "rule": "missing-viewport-fit-safe-area",
+      "title": "Requirement 3: no viewport-fit=cover and no safe-area-inset padding, so content sits under the notch and home indicator when installed",
+      "evidence": "index.html:5 is `<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />` — no `viewport-fit=cover`. Checks R3.7-viewport-fit-cover FAIL at both 375 and 430 in both colour schemes, reporting that exact meta content. Checks R3.8-safe-area-padding FAIL at both widths: 'src/style.css contains no env(safe-area-inset-*); body padding=0px 0px 0px 0px main padding=16px 16px 48px 16px'. A flat 16px side padding and 0 top padding means that once the app runs standalone with black-translucent status bar, the `Today` heading and kcal readout render under the status bar / Dynamic Island, and the bottom `Save goals` button sits under the home indicator.",
+      "suggested_fix": "Set `content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\"` and add safe-area padding, e.g. `main { padding-top: calc(1rem + env(safe-area-inset-top)); padding-left: calc(1rem + env(safe-area-inset-left)); padding-right: calc(1rem + env(safe-area-inset-right)); padding-bottom: calc(3rem + env(safe-area-inset-bottom)); }`.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "ux",
+      "severity": "P1",
+      "file": "src/style.css",
+      "line": 127,
+      "rule": "input-tap-target-under-44px",
+      "title": "Requirement 3: eight text inputs are 39.3 CSS px tall, below the required 44x44 tap target",
+      "evidence": "Measured with getBoundingClientRect(). Checks R3.1-tap-targets-44px FAIL at both device profiles and both colour schemes, each reporting 8 elements under 44x44. At 375px: `[{\"sel\":\"input.?\",\"w\":343,\"h\":39.3},{\"w\":109,\"h\":39.3} x7]`. At 430px: `[{\"w\":398,\"h\":39.3},{\"w\":127.3,\"h\":39.3} x7]`. The offenders are the saved-food form inputs (index.html:80, 82-85) and the goals form inputs (index.html:96-98). Cause: `input` at src/style.css:126-131 sets only `padding: 0.55rem 0.6rem` with `font: inherit` and no min-height, whereas `button` at src/style.css:136-145 does set `min-width: 2.75rem; min-height: 2.75rem` — which is why every button passes and every input fails. Note this is a requirement-3 failure, not a WCAG 2.5.8 failure (that AA criterion asks 24x24, which these do meet).",
+      "suggested_fix": "Give `input` the same floor as `button`: `min-height: 2.75rem;` (44px). Combined with the 16px font fix below this also removes the cramped feel of the two forms.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "ux",
+      "severity": "P1",
+      "file": "src/style.css",
+      "line": 179,
+      "rule": "input-font-under-16px-ios-zoom",
+      "title": "Requirement 3: label-wrapped inputs compute to 13.6px, so iOS Safari zooms the page on focus",
+      "evidence": "Checks R3.2-input-font-16px FAIL at both 375 and 430 in both schemes: `under 16px: [{\"sel\":\"name\",\"fontSize\":13.6},{\"sel\":\"protein\",\"fontSize\":13.6},{\"sel\":\"carbs\",\"fontSize\":13.6},{\"sel\":\"fat\",\"fontSize\":13.6},{\"sel\":\"alcohol\",\"fontSize\":13.6},{\"sel\":\"protein\",\"fontSize\":13.6},{\"sel\":\"carbs\",\"fontSize\":13.6},{\"sel\":\"fat\",\"fontSize\":13.6}]` — the five saved-food fields and the three goals fields. Cause chain: `label { font-size: 0.85rem }` at src/style.css:179 combined with `input { font: inherit }` at src/style.css:128 means inputs nested inside a `<label>` (index.html:80, 82-85, 96-98) inherit 0.85rem = 13.6px. The four adjust inputs (#protein-amount etc.) are not label-wrapped, inherit body's 16px, and pass. Below 16px iOS Safari auto-zooms on focus and does not zoom back out, which is exactly the discomfort this task is meant to remove.",
+      "suggested_fix": "Set an explicit `font-size: 1rem` on `input` (rather than `font: inherit`) so the small label text stays small but the field text stays at 16px.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "ux",
+      "severity": "P1",
+      "file": "src/style.css",
+      "line": 11,
+      "rule": "ignores-prefers-color-scheme",
+      "title": "Requirement 3: prefers-color-scheme is ignored — the app is hard-coded dark in light mode",
+      "evidence": "src/style.css:11 declares `color-scheme: dark;` unconditionally inside `:root`, and the file contains no `@media (prefers-color-scheme: ...)` block at all. Measured with Playwright `colorScheme` emulation: check R3.10 FAIL: 'identical rendering in both schemes (light bg=rgb(17, 19, 26), dark bg=rgb(17, 19, 26)); css declares color-scheme=dark unconditionally'. The screenshots are byte-identical, which rules out any subtler difference: `md5sum` gives 7c7a9fa9091d049150c060b6abfee81c for BOTH .agent-pipeline/qa/iphone-se375-light.png and iphone-se375-dark.png, 8a185b431fc379b7f367a6ad5b011369 for both iphone-se-375-light.png and iphone-se-375-dark.png, and e44adf954a2eb0b760053ab69dadd14b for both iphone-promax-430-light.png and iphone-promax-430-dark.png.",
+      "suggested_fix": "Move the dark values into `@media (prefers-color-scheme: dark)`, give `:root` a light palette as the default, and set `color-scheme: light dark` so form controls and scrollbars follow. Keep the existing contrast ratios: the current dark palette measures 14.95:1 on #protein-value and 16.85:1 on #kcal, so the new light palette needs to clear 4.5:1 too.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "ux",
+      "severity": "P2",
+      "file": "README.md",
+      "rule": "readme-missing-iphone-section",
+      "title": "Requirement 5: README has no \"Use it on your iPhone\" section and no storage-eviction warning",
+      "evidence": "Checks R5.1, R5.2 and R5.3 all FAIL: 'README.md has no iPhone section at all', '\"Add to Home Screen\" present=false', 'storage-eviction warning present=false' (case-insensitive scan of README.md for /iphone/, /add to home screen/ and eviction wording). The current README ends at the four npm commands and its data paragraph only says data lives in localStorage under versioned keys — it never tells the reader that Safari evicts storage for sites that are not installed, which is the one thing that makes installing it matter for a tool whose data exists nowhere else.",
+      "suggested_fix": "Add a short \"Use it on your iPhone\" section: open the URL in Safari, tap Share, then Add to Home Screen; state that all data lives only on that phone with no server or sync, and that Safari can evict localStorage for sites that are not added to the Home Screen, so installing it is what keeps the history.",
+      "on_changed_lines": false
+    }
+  ]
+}

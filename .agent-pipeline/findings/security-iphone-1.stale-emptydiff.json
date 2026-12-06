@@ -1,0 +1,16 @@
+{
+  "stage": "security",
+  "round": 1,
+  "findings": [
+    {
+      "category": "security",
+      "severity": "P2",
+      "file": "src/storage.ts",
+      "rule": "localstorage-sole-copy-evictable",
+      "title": "Personal macro data has a single evictable copy: no Home Screen install path and no persistent-storage request, so Safari ITP can silently delete it",
+      "evidence": "src/storage.ts is the only persistence layer and writes exclusively to localStorage (grep -n 'localStorage' src/storage.ts matches the default parameter 'store: Storage = localStorage' on loadState/saveState; there is no export, no sync and no second copy). 'grep -rn \"navigator.storage\\|persist()\" src index.html' -> no matches, so the app never calls navigator.storage.persist(). 'grep -rniE \"manifest|apple-touch|apple-mobile|standalone\" index.html src/' -> no matches and 'ls -la public' -> 'No such file or directory', so there is currently no installed-to-Home-Screen path either. WebKit's Intelligent Tracking Prevention caps script-writable storage (localStorage included) and deletes it after 7 days of no user interaction with the site for non-installed web pages, which means the user's only copy of their macro history is destroyed with no warning and no recovery. This is a pre-existing availability/integrity gap on the base branch, not introduced by this round (the diff is empty), and it is precisely what requirements 1 and 5 are meant to mitigate.",
+      "suggested_fix": "When implementing requirements 1-2, treat durability as the security goal of the task: ship the manifest plus apple-mobile-web-app meta tags so the app can be installed (installed web apps are exempt from the 7-day script-writable-storage eviction), call navigator.storage.persist() opportunistically behind a feature check on first load, and state the eviction risk plainly in the README section required by requirement 5. Do not add a network backup or sync to solve this - it would breach the no-new-runtime-dependency and no-network constraints.",
+      "on_changed_lines": false
+    }
+  ]
+}

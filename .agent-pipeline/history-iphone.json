@@ -1,0 +1,13 @@
+[
+  {
+    "round": 1,
+    "blocking": [
+      "qa|src/sw.js|offline-first-load-vary-miss",
+      "qa|scripts/check-sw.mjs|sw-harness-false-pass"
+    ]
+  },
+  {
+    "round": 2,
+    "blocking": []
+  }
+]

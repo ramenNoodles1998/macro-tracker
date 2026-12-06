@@ -1,0 +1,71 @@
+{
+  "stage": "security",
+  "round": 1,
+  "findings": [
+    {
+      "category": "security",
+      "severity": "P2",
+      "file": "src/sw.js",
+      "line": 51,
+      "rule": "sw-global-cachestorage-match",
+      "title": "The worker reads through the global CacheStorage.match instead of its own versioned cache, so a co-tenant app's cache entry on the same origin can be served as this app's shell or assets",
+      "evidence": "src/sw.js:44 `event.respondWith(fetch(request).catch(() => caches.match(SHELL).then((hit) => hit || Response.error())));` and src/sw.js:51 `caches.match(request).then(` both call `CacheStorage.match`, not `cache.match` on the opened `CACHE`. Per the Service Worker spec, CacheStorage.match iterates every cache in the origin in creation order and returns the first hit. The repo's own harness encodes exactly that behaviour: scripts/check-sw.mjs defines `async match(request) { for (const cache of storage.values()) { const hit = await cache.match(request); if (hit) return hit; } }`, so the cross-cache search is confirmed in-repo, not inferred. Consequence: the versioned `CACHE` name provides no read isolation. Any other app deployed on the same origin (the supported `VITE_BASE=/macros/` sub-path layout makes a shared origin such as a github.io user site a realistic deployment, and README.md documents `VITE_BASE=/macros/ npm run build`) that caches the URL `/` or an overlapping asset URL can have its response returned by this worker's offline navigation fallback at line 44. The activate handler only deletes `macros-` prefixed caches (src/sw.js:29), so a foreign cache entry is never cleaned up and the condition persists. This is same-origin, so it is not a cross-origin boundary break, which is why it is P2 and not higher.",
+      "suggested_fix": "Read from the named cache so the version is a real isolation boundary: `const hit = await (await caches.open(CACHE)).match(request)` in the subresource branch, and `(await caches.open(CACHE)).match(SHELL)` in the navigate fallback. Also pass `{ ignoreSearch: true }` for the SHELL lookup so an offline launch of `${base}?x=1` still resolves to the precached shell.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P2",
+      "file": "src/sw.js",
+      "line": 48,
+      "rule": "sw-runtime-caches-arbitrary-same-origin-urls",
+      "title": "Runtime cache-first applies to every same-origin GET in scope, not just the app's own content-hashed assets, so the stated immutability assumption does not hold and the cache is unbounded within a version",
+      "evidence": "src/sw.js:48-58 reads `// Everything else is content-hashed and immutable, so a cache hit can never be a stale version of that URL.` followed by an unconditional cache-first branch: `caches.match(request).then((hit) => hit || fetch(request).then((response) => { if (response.ok && response.type === \"basic\") { ... cache.put(request, copy) } ...`. There is no check that the URL belongs to PRECACHE or to the app's `${base}assets/` prefix, so the assumption in the comment holds only for this app's own files. Scope evidence: the worker is registered without a `scope` option (src/main.ts: `navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`)`), so scope is the directory of the script. Verified by build: with the default base, `find dist -name sw.js` -> `dist/sw.js`, i.e. served at `/sw.js`, giving whole-origin scope. Any non-content-hashed same-origin URL under that scope (a co-tenant app's `/other/app.js`, or a stable-named file) is therefore pinned cache-first for the life of the cache version with no revalidation and no expiry, and the cache grows without bound until the next version bump deletes it. Not exploitable by a remote attacker, hence P2.",
+      "suggested_fix": "Restrict both the read and the write to content the app owns, e.g. `const url = new URL(request.url); const cacheable = PRECACHE.includes(url.pathname) || url.pathname.startsWith(`${SHELL}assets/`);` and fall straight through to `fetch(request)` when it is false. That makes the 'content-hashed and immutable' comment true by construction and bounds the cache to the shell.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P2",
+      "file": "src/storage.ts",
+      "rule": "localstorage-sole-copy-evictable",
+      "title": "localStorage remains the single copy of the user's macro history and navigator.storage.persist() is still never called, though this round added the install path and the README warning that mitigate most of the risk",
+      "evidence": "Re-checked after this change; the original form of this finding is now partly obsolete and is narrowed here. What this round fixed: `public/manifest.webmanifest` exists with `\"display\": \"standalone\"`, index.html adds `apple-mobile-web-app-capable`/`apple-mobile-web-app-title`, `file public/apple-touch-icon-180.png` -> `PNG image data, 180 x 180, 8-bit/color RGB, non-interlaced`, and README.md:33-42 documents the Share -> Add to Home Screen flow plus 'Safari clears script-writable storage, localStorage included, after seven days'. What remains true: `grep -rnE 'navigator\\.storage|persist\\(' src/ index.html` -> no matches, so the app never requests persistent storage; and `git diff --stat agent/simple-macro-counter...HEAD -- src/storage.ts src/macros.ts` -> empty, so persistence is still localStorage-only with no export and no second copy. A user who opens the app in a plain Safari tab and does not install it can still lose all history to WebKit ITP eviction with no warning and no recovery. Pre-existing on the base branch and not introduced by these commits, so on_changed_lines is false.",
+      "suggested_fix": "Add a guarded one-liner on first load: `if (navigator.storage?.persist) void navigator.storage.persist();`. It needs no dependency, no UI and no new screen, and in an installed web app it is normally granted without a prompt. Leave the README wording as it is; it is accurate.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "src/sw.js",
+      "line": 29,
+      "rule": "sw-cache-prefix-collision",
+      "title": "The activate handler's `macros-` cache prefix is broader than this app, so on a shared origin it can delete another app's cache",
+      "evidence": "src/sw.js:28-30: `// Cache Storage is per origin, not per scope, so only this app's caches are removed.` then `.then((keys) => keys.filter((key) => key.startsWith(\"macros-\") && key !== CACHE)).then((stale) => Promise.all(stale.map((key) => caches.delete(key))))`. The comment's claim is only as strong as the prefix. Cache Storage is per origin as the comment states, so a co-tenant app on the same origin using any cache named `macros-*` would be deleted on every activate here. The app's own localStorage keys already use the unambiguous `macro-tracker:` prefix (AGENTS.md: `macro-tracker:entries:v1`, `macro-tracker:state:v2`), so the shorter prefix is also internally inconsistent. On the deletion-completeness question raised for this review: the filter is correct and leaves nothing unbounded behind, because it matches every `macros-` key except the current one and deletes them all on each activate. Verified by the repo's harness: `node scripts/check-sw.mjs http://localhost:4173/` -> `ok activate deleted the stale macros cache`, `ok activate kept the current cache`, `ok activate left another origin tenant's cache alone` (14/14 checks passed). Requires a name collision to bite, so P3.",
+      "suggested_fix": "Namespace the cache like the storage keys: build the name as `macro-tracker:cache:v1-${version}` in vite.config.ts and filter on `key.startsWith(\"macro-tracker:cache:\")`.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "src/sw.js",
+      "line": 55,
+      "rule": "sw-no-redirected-response-guard",
+      "title": "The cache-write guard does not check response.redirected; the existing ok and basic checks already cover the cross-origin and opaque cases, so this is defence in depth only",
+      "evidence": "Checked against the code as requested rather than against the coder's summary. src/sw.js:37 `if (request.method !== \"GET\") return;` and src/sw.js:38 `if (new URL(request.url).origin !== self.location.origin) return;` restrict handling to same-origin GET. src/sw.js:55 `if (response.ok && response.type === \"basic\") {` is the cache-write guard. This satisfies the required property: `response.ok` is false for an opaque response (status 0) and `type === \"basic\"` additionally excludes `cors`, `opaque`, `opaqueredirect` and `error`, so no opaque or cross-origin response can be written. Confirmed behaviourally by scripts/check-sw.mjs: `ok ignores cross-origin` and `ok ignores non-GET`. What is absent is a `!response.redirected` term, so a same-origin request that followed a same-origin redirect is stored and later replayed from cache. For this app the precache list is generated from real built filenames (verified: dist/sw.js PRECACHE lists `/`, the hashed CSS and JS, the icon and the manifest), none of which redirect, so there is no reachable defect today.",
+      "suggested_fix": "Tighten the guard to `if (response.ok && response.type === \"basic\" && !response.redirected)`. One term, no behaviour change for the current build.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 4,
+      "rule": "no-content-security-policy",
+      "title": "No Content-Security-Policy is declared, and now that a service worker persists the app shell the blast radius of any future script injection is longer-lived",
+      "evidence": "`grep -rniE 'content-security-policy|csp' index.html src/` -> no matches. The <head> block is modified by this diff (index.html:4-24 adds the viewport, color-scheme, theme-color, apple-mobile-web-app-* and manifest/icon tags), so this is on touched lines. There is no injection vector in the app today: `grep -rn 'innerHTML' src/` -> no matches, all rendering is textContent/createElement per AGENTS.md, and semgrep --config auto (466 rules, 12 files) reported 0 findings. The reason to raise it now is that a service worker caches the shell under `${base}sw.js`, so injected script that reached the cached HTML would survive reloads rather than disappearing on refresh. A meta CSP is a static, dependency-free hardening step consistent with the simplicity principle.",
+      "suggested_fix": "Add one line to <head>: `<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'\">`. The app loads nothing off-origin, so this should not need relaxing; confirm with `npm run build && npx vite preview` that the page and the worker still register.",
+      "on_changed_lines": true
+    }
+  ]
+}

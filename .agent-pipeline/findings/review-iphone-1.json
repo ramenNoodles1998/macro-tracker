@@ -1,0 +1,61 @@
+{
+  "stage": "review",
+  "round": 1,
+  "findings": [
+    {
+      "category": "maintainability",
+      "severity": "P2",
+      "file": "src/sw.js",
+      "line": 29,
+      "rule": "cache-identity-split",
+      "title": "Cache identity is split across two files and the two cache lookups are not scoped to the current cache",
+      "evidence": "The cache name is built in one place but recognised in another. vite.config.ts:49 `.replace('\"__CACHE_VERSION__\"', JSON.stringify(`macros-v1-${version}`))` constructs the name; src/sw.js:29 `.then((keys) => keys.filter((key) => key.startsWith(\"macros-\") && key !== CACHE))` hard-codes the prefix independently. Both lookups are origin-wide rather than cache-scoped: src/sw.js:44 `caches.match(SHELL)` and src/sw.js:51 `caches.match(request)` (CacheStorage.match searches every cache in the origin, in creation order). Today the pair agrees, so behaviour is correct -- I ran `node scripts/check-sw.mjs http://localhost:4188/` against a live `vite preview` of a fresh build and got `14/14 checks passed for base /`, including 'activate deleted the stale macros cache' and 'activate left another origin tenant's cache alone'. The coupling is the defect: change the prefix on one side only and `activate` silently stops reclaiming old caches, and because the fallback is unscoped an undeleted older cache can then answer `caches.match(SHELL)` with the previous build's index.html, i.e. a stale shell offline. Risk is limited (not eliminated) by tests/pwa.test.ts, which pins both literals: it asserts `key.startsWith(\"macros-\")` in sw.js and `macros-v1-` in vite.config.ts, so a one-sided rename fails `npm test`.",
+      "suggested_fix": "Declare the prefix once in src/sw.js (e.g. `const CACHE_PREFIX = \"macros-\"; const CACHE = CACHE_PREFIX + \"__CACHE_VERSION__\";`) and have the plugin substitute only the `v1-<hash>` suffix, so activate's filter and the emitted name cannot drift. Independently, pass `{ cacheName: CACHE }` to both `caches.match` calls so a surviving old cache can never answer for the current build.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P2",
+      "file": "src/vite-env.d.ts",
+      "line": 1,
+      "rule": "duplicate-raw-module-decl",
+      "title": "vite-env.d.ts makes tests/raw.d.ts redundant and creates a duplicate `*?raw` declaration that only skipLibCheck hides; AGENTS.md records the opposite as verified",
+      "evidence": "The new `/// <reference types=\"vite/client\" />` pulls in node_modules/vite/client.d.ts, which already declares the same ambient module (`grep -n \"raw'\" node_modules/vite/client.d.ts` -> `249:declare module '*?raw' {`) with the same binding name as tests/raw.d.ts:7 `const content: string`. They do not merge; they collide. Measured with the repo's own compiler:\n$ npx tsc --noEmit -p tsconfig.json --skipLibCheck false\nnode_modules/vite/client.d.ts(251,18): error TS2300: Duplicate identifier 'content'.\ntests/raw.d.ts(8,18): error TS2300: Duplicate identifier 'content'.\nAs configured the build is clean (`npx tsc --noEmit -p tsconfig.json` -> exit 0) only because tsconfig.json sets `skipLibCheck: true`, which skips checking declaration files. AGENTS.md:78-82 states the fix \"does **not** collide with the `declare module \\\"*?raw\\\"` in `tests/raw.d.ts` -- ambient module declarations merge\", presented as verified with tsc 7.0.2. The Learned section already contains one bullet correcting another, so an incorrect claim there is costly. tests/raw.d.ts:1-4 is also now stale: its comment says it exists \"because tsconfig's `types` array excludes `vite/client`\", which this change no longer makes true.",
+      "suggested_fix": "Delete tests/raw.d.ts (vite/client already declares `*?raw`, so the existing `?raw` imports keep typechecking) and append a corrected AGENTS.md bullet noting that the two declarations do conflict with TS2300 and that only `skipLibCheck: true` suppresses it. If tests/raw.d.ts is kept deliberately, rename its binding and say in the comment that it shadows the vite/client declaration.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "functionality",
+      "severity": "P3",
+      "file": "vite.config.ts",
+      "line": 37,
+      "rule": "publicdir-enoent",
+      "title": "The precache builder tests publicDir for truthiness, not existence, so a missing public/ fails the build with a bare scandir error",
+      "evidence": "vite.config.ts:37-38 reads `const copied = publicDir ? readdirSync(publicDir, { withFileTypes: true })`. `config.publicDir` is a resolved absolute path and is truthy even when the directory does not exist (it is only `\"\"` for `publicDir: false`). Reproduced by building with publicDir pointed at a missing directory:\n$ node .agent-pipeline/probe-review-iphone-1.mjs   # vite build, configFile ./vite.config.ts, publicDir \"./does-not-exist\"\n[plugin macros-service-worker]\nError: ENOENT: no such file or directory, scandir '/home/roma...\nNot reachable today (public/ holds the committed manifest and icon, and `npm run build` is clean), but the failure mode is an unexplained ENOENT attributed to the plugin rather than a clear message.",
+      "suggested_fix": "Guard with existence as well as truthiness, e.g. `publicDir && existsSync(publicDir) ? readdirSync(...) : []`.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "vite.config.ts",
+      "line": 34,
+      "rule": "dead-index-html-filter",
+      "title": "The `fileName !== \"index.html\"` filter in the precache builder is dead: index.html is never a bundle key at generateBundle",
+      "evidence": "vite.config.ts:33-35 filters the bundle keys with `.filter((fileName) => fileName !== \"index.html\")`. Measured with a probe plugin whose own generateBundle logs the keys, run against this repo's vite 8.4.1 and this config:\nBUNDLE KEYS: [\"assets/index-z4jwjucn.js\",\"assets/index-umTJOFOu.css\",\"sw.js\"]\nVite emits the HTML after generateBundle, so the predicate never excludes anything. Harmless and arguably defensive -- the emitted list is correct either way (`dist/sw.js` precache is `[\"/\", \"/assets/index-umTJOFOu.css\", \"/assets/index-z4jwjucn.js\", \"/apple-touch-icon-180.png\", \"/manifest.webmanifest\"]`, exactly the six dist files minus index.html, which \"/\" serves, and minus sw.js itself) -- but the line and the surrounding comment suggest a case that does not occur.",
+      "suggested_fix": "Either drop the filter, or keep it and note in the comment that it is defensive because Vite emits index.html after this hook.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "semantic",
+      "severity": "P3",
+      "file": "AGENTS.md",
+      "line": 103,
+      "rule": "css-raw-vacuous-claim",
+      "title": "AGENTS.md and the coder log overstate the css:true trap: the positive CSS assertions fail loudly without it, they do not pass vacuously",
+      "evidence": "AGENTS.md:100-105 says `import css from \"../src/style.css?raw\"` resolves to an empty string \"and every assertion on it passes vacuously\" (the same wording is in .agent-pipeline/coder-iphone-1.md, Deviations). The empty-string half is correct and the fix is justified, but the consequence is not. I reverted vitest.config.ts to its base-branch content and reran only the new file:\n$ npx vitest run tests/pwa.test.ts\n Tests  8 failed | 24 passed (32)\nAll eight failures are the `expect(css).toContain(...)` cases; `toContain` on \"\" fails. Only a negative assertion such as the `expect(css).not.toContain(\"color-scheme: dark;\")` case would pass vacuously. Restoring `css: true` returns 32 passed, so the change is load-bearing as claimed.",
+      "suggested_fix": "Append a one-line correction to the Learned bullet: positive `toContain` assertions fail outright on the empty string; it is the negative assertions that silently pass, which is the actual reason `css: true` is needed for honest guards.",
+      "on_changed_lines": true
+    }
+  ]
+}

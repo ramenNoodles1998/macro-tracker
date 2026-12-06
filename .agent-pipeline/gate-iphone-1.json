@@ -1,0 +1,175 @@
+{
+  "round": 1,
+  "decision": "FIX",
+  "next_round": 2,
+  "blocking": [
+    {
+      "category": "qa",
+      "severity": "P0",
+      "file": "src/sw.js",
+      "line": 51,
+      "rule": "offline-first-load-vary-miss",
+      "title": "Offline after first load does not work: the precached CSS and JS are never served, so the app reloads unstyled with every number showing 0 while the real data sits in localStorage",
+      "evidence": "Requirement 2 / AC2 in .agent-pipeline/research-iphone.md says: 'go offline and reload: the app renders and today's numbers are intact'. It does not. Reproduced deterministically, 3/3, in Chromium 159.0.8154.6 with Playwright device emulation at 375x667 (dsf 2, touch) against the project's own `npm run build && npx vite preview --port 4173`.\n\nScript: .agent-pipeline/qa/iphone-real-offline-matrix.mjs (scenario A = one online load, then context.setOffline(true) and reload \u2014 the actual first-visit case). Log: .agent-pipeline/qa/iphone-real-offline-matrix.log\n\n  vite-preview scenario A run 1: controlledBeforeOffline=true styled=false liveNumbers=false sheets=1 bodyBg=rgba(0, 0, 0, 0) #protein-value=0 #kcal=0 buttons=11 requestfailed=[\"assets/index-z4jwjucn.js :: net::ERR_FAILED\",\"assets/index-umTJOFOu.css :: net::ERR_FAILED\"] reloadErr=null\n  (runs 2 and 3 identical)\n\nlocalStorage still held {protein:112,carbs:180,fat:61,alcohol:14} for today, so the user sees their whole day as zeros on an unstyled page. Screenshots: .agent-pipeline/qa/iphone-real-offline-reload-se375.png and iphone-real-offline-debug.png (no stylesheet, browser default fonts, '0 g' in every slot).\n\nSame failure under the sub-path build (.agent-pipeline/qa/iphone-real2-results.json, AC2-offline-reload-subpath):\n  under /macros/, offline reload after ONE online load: #protein-value=0 #kcal=0 bodyBg=rgba(0, 0, 0, 0) requestfailed=[\"assets/index-CN4CszMr.js :: net::ERR_FAILED\",\"assets/index-umTJOFOu.css :: net::ERR_FAILED\"]\n\nMECHANISM, isolated by a controlled experiment. `vite preview` sends `Vary: Origin` on every response (`curl -sI http://localhost:4173/assets/index-umTJOFOu.css` -> `Vary: Origin`). The precache stores the assets via `cache.addAll(PRECACHE)` with plain URL strings, i.e. requests that carry no `Origin` header. The real subresource requests do carry `Origin` (module scripts are always CORS-mode, and Vite additionally emits `crossorigin` on both tags: `dist/index.html:25` `<script type=\"module\" crossorigin src=\"/assets/index-z4jwjucn.js\">`, `:26` `<link rel=\"stylesheet\" crossorigin href=...>`). Under `Vary: Origin` the stored variant therefore does not match, `caches.match(request)` at src/sw.js:51 misses, the handler falls through to `fetch(request)`, and that fails offline.\n\nTwo controls confirm the mechanism:\n1. Same build served by `python3 -m http.server` (no Vary header): scenario A passes 3/3 \u2014 `styled=true liveNumbers=true #protein-value=112 #kcal=1815 requestfailed=[]`.\n2. Patching only dist/sw.js (gitignored, no source touched) to `caches.match(request, { ignoreVary: true })` makes scenario A pass 3/3 on the same `vite preview` server: `vite-preview-WITH-ignoreVary scenario A run 1..3: styled=true liveNumbers=true #protein-value=112 #kcal=1815 requestfailed=[]`.\n\nIt only appears to work if the page is loaded twice while online: the second (controlled) load misses the cache, fetches from the network and re-stores the asset under the Origin-bearing request, after which offline works (scenario B passes 3/3). That is why a quick manual check passes and the real first-visit path does not.",
+      "suggested_fix": "In src/sw.js line 51, look the asset up with `caches.match(request, { ignoreVary: true })`. The precache list is a fixed set of same-origin, content-hashed URLs, so URL identity is the only matching key that matters and ignoring Vary is correct here (the navigation fallback at line 44 already matches by URL string and is unaffected). Then re-run .agent-pipeline/qa/iphone-real-offline-matrix.mjs against `npx vite preview` and require scenario A to pass.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "qa",
+      "severity": "P1",
+      "file": "scripts/check-sw.mjs",
+      "line": 40,
+      "rule": "sw-harness-false-pass",
+      "title": "The service-worker harness cannot catch the offline bug it was written for: its fake Cache is a URL-keyed Map, so it reports 'offline asset served from cache' while a real browser fails",
+      "evidence": "scripts/check-sw.mjs:30-41 models Cache Storage as a plain Map keyed by absolute URL:\n\n  async addAll(urls) { for (const url of urls) { ... this.entries.set(abs(url), response); } }\n  async put(request, response) { this.entries.set(abs(request), response); }\n  async match(request) { return this.entries.get(abs(request)); }\n\nReal `Cache.match` additionally honours the stored response's `Vary` header, which is exactly the rule that breaks offline mode (see finding offline-first-load-vary-miss). Because the stub ignores it, the harness is green on the broken build:\n\n  $ npm run build && npx vite preview --port 4173 --bypass-lock &\n  $ node scripts/check-sw.mjs http://localhost:4173/\n  ok   offline navigation serves the cached shell (6845 bytes)\n  ok   offline asset served from cache\n  14/14 checks passed for base /\n\nwhile the same build in Chromium fails the same assertion 3/3 (.agent-pipeline/qa/iphone-real-offline-matrix.log). The harness is also not wired into the gate: package.json has only `dev`, `build`, `typecheck`, `test`, so nothing runs it automatically, and `npm test`'s 161 tests are all text-level and cannot observe fetch behaviour either.",
+      "suggested_fix": "Either make FakeCache honour Vary (store the request alongside the response and compare the header names listed in the stored response's `Vary` before returning a hit), or drop the offline-fetch assertions from the stub and keep it to what a stub can honestly prove (precache list contents, cache naming, activate cleanup). Add one line to the harness header stating that real offline behaviour is only verifiable in a browser, and point at .agent-pipeline/qa/iphone-real-offline-matrix.mjs as the browser check.",
+      "on_changed_lines": true
+    }
+  ],
+  "backlog": [
+    {
+      "category": "security",
+      "severity": "P2",
+      "file": "src/storage.ts",
+      "rule": "localstorage-sole-copy-evictable",
+      "title": "localStorage remains the single copy of the user's macro history and navigator.storage.persist() is still never called, though this round added the install path and the README warning that mitigate most of the risk",
+      "evidence": "Re-checked after this change; the original form of this finding is now partly obsolete and is narrowed here. What this round fixed: `public/manifest.webmanifest` exists with `\"display\": \"standalone\"`, index.html adds `apple-mobile-web-app-capable`/`apple-mobile-web-app-title`, `file public/apple-touch-icon-180.png` -> `PNG image data, 180 x 180, 8-bit/color RGB, non-interlaced`, and README.md:33-42 documents the Share -> Add to Home Screen flow plus 'Safari clears script-writable storage, localStorage included, after seven days'. What remains true: `grep -rnE 'navigator\\.storage|persist\\(' src/ index.html` -> no matches, so the app never requests persistent storage; and `git diff --stat agent/simple-macro-counter...HEAD -- src/storage.ts src/macros.ts` -> empty, so persistence is still localStorage-only with no export and no second copy. A user who opens the app in a plain Safari tab and does not install it can still lose all history to WebKit ITP eviction with no warning and no recovery. Pre-existing on the base branch and not introduced by these commits, so on_changed_lines is false.",
+      "suggested_fix": "Add a guarded one-liner on first load: `if (navigator.storage?.persist) void navigator.storage.persist();`. It needs no dependency, no UI and no new screen, and in an installed web app it is normally granted without a prompt. Leave the README wording as it is; it is accurate.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "maintainability",
+      "severity": "P2",
+      "file": "src/sw.js",
+      "line": 29,
+      "rule": "cache-identity-split",
+      "title": "Cache identity is split across two files and the two cache lookups are not scoped to the current cache",
+      "evidence": "The cache name is built in one place but recognised in another. vite.config.ts:49 `.replace('\"__CACHE_VERSION__\"', JSON.stringify(`macros-v1-${version}`))` constructs the name; src/sw.js:29 `.then((keys) => keys.filter((key) => key.startsWith(\"macros-\") && key !== CACHE))` hard-codes the prefix independently. Both lookups are origin-wide rather than cache-scoped: src/sw.js:44 `caches.match(SHELL)` and src/sw.js:51 `caches.match(request)` (CacheStorage.match searches every cache in the origin, in creation order). Today the pair agrees, so behaviour is correct -- I ran `node scripts/check-sw.mjs http://localhost:4188/` against a live `vite preview` of a fresh build and got `14/14 checks passed for base /`, including 'activate deleted the stale macros cache' and 'activate left another origin tenant's cache alone'. The coupling is the defect: change the prefix on one side only and `activate` silently stops reclaiming old caches, and because the fallback is unscoped an undeleted older cache can then answer `caches.match(SHELL)` with the previous build's index.html, i.e. a stale shell offline. Risk is limited (not eliminated) by tests/pwa.test.ts, which pins both literals: it asserts `key.startsWith(\"macros-\")` in sw.js and `macros-v1-` in vite.config.ts, so a one-sided rename fails `npm test`.",
+      "suggested_fix": "Declare the prefix once in src/sw.js (e.g. `const CACHE_PREFIX = \"macros-\"; const CACHE = CACHE_PREFIX + \"__CACHE_VERSION__\";`) and have the plugin substitute only the `v1-<hash>` suffix, so activate's filter and the emitted name cannot drift. Independently, pass `{ cacheName: CACHE }` to both `caches.match` calls so a surviving old cache can never answer for the current build.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P2",
+      "file": "src/sw.js",
+      "line": 48,
+      "rule": "sw-runtime-caches-arbitrary-same-origin-urls",
+      "title": "Runtime cache-first applies to every same-origin GET in scope, not just the app's own content-hashed assets, so the stated immutability assumption does not hold and the cache is unbounded within a version",
+      "evidence": "src/sw.js:48-58 reads `// Everything else is content-hashed and immutable, so a cache hit can never be a stale version of that URL.` followed by an unconditional cache-first branch: `caches.match(request).then((hit) => hit || fetch(request).then((response) => { if (response.ok && response.type === \"basic\") { ... cache.put(request, copy) } ...`. There is no check that the URL belongs to PRECACHE or to the app's `${base}assets/` prefix, so the assumption in the comment holds only for this app's own files. Scope evidence: the worker is registered without a `scope` option (src/main.ts: `navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`)`), so scope is the directory of the script. Verified by build: with the default base, `find dist -name sw.js` -> `dist/sw.js`, i.e. served at `/sw.js`, giving whole-origin scope. Any non-content-hashed same-origin URL under that scope (a co-tenant app's `/other/app.js`, or a stable-named file) is therefore pinned cache-first for the life of the cache version with no revalidation and no expiry, and the cache grows without bound until the next version bump deletes it. Not exploitable by a remote attacker, hence P2.",
+      "suggested_fix": "Restrict both the read and the write to content the app owns, e.g. `const url = new URL(request.url); const cacheable = PRECACHE.includes(url.pathname) || url.pathname.startsWith(`${SHELL}assets/`);` and fall straight through to `fetch(request)` when it is false. That makes the 'content-hashed and immutable' comment true by construction and bounds the cache to the shell.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P2",
+      "file": "src/sw.js",
+      "line": 51,
+      "rule": "sw-global-cachestorage-match",
+      "title": "The worker reads through the global CacheStorage.match instead of its own versioned cache, so a co-tenant app's cache entry on the same origin can be served as this app's shell or assets",
+      "evidence": "src/sw.js:44 `event.respondWith(fetch(request).catch(() => caches.match(SHELL).then((hit) => hit || Response.error())));` and src/sw.js:51 `caches.match(request).then(` both call `CacheStorage.match`, not `cache.match` on the opened `CACHE`. Per the Service Worker spec, CacheStorage.match iterates every cache in the origin in creation order and returns the first hit. The repo's own harness encodes exactly that behaviour: scripts/check-sw.mjs defines `async match(request) { for (const cache of storage.values()) { const hit = await cache.match(request); if (hit) return hit; } }`, so the cross-cache search is confirmed in-repo, not inferred. Consequence: the versioned `CACHE` name provides no read isolation. Any other app deployed on the same origin (the supported `VITE_BASE=/macros/` sub-path layout makes a shared origin such as a github.io user site a realistic deployment, and README.md documents `VITE_BASE=/macros/ npm run build`) that caches the URL `/` or an overlapping asset URL can have its response returned by this worker's offline navigation fallback at line 44. The activate handler only deletes `macros-` prefixed caches (src/sw.js:29), so a foreign cache entry is never cleaned up and the condition persists. This is same-origin, so it is not a cross-origin boundary break, which is why it is P2 and not higher.",
+      "suggested_fix": "Read from the named cache so the version is a real isolation boundary: `const hit = await (await caches.open(CACHE)).match(request)` in the subresource branch, and `(await caches.open(CACHE)).match(SHELL)` in the navigate fallback. Also pass `{ ignoreSearch: true }` for the SHELL lookup so an offline launch of `${base}?x=1` still resolves to the precached shell.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P2",
+      "file": "src/vite-env.d.ts",
+      "line": 1,
+      "rule": "duplicate-raw-module-decl",
+      "title": "vite-env.d.ts makes tests/raw.d.ts redundant and creates a duplicate `*?raw` declaration that only skipLibCheck hides; AGENTS.md records the opposite as verified",
+      "evidence": "The new `/// <reference types=\"vite/client\" />` pulls in node_modules/vite/client.d.ts, which already declares the same ambient module (`grep -n \"raw'\" node_modules/vite/client.d.ts` -> `249:declare module '*?raw' {`) with the same binding name as tests/raw.d.ts:7 `const content: string`. They do not merge; they collide. Measured with the repo's own compiler:\n$ npx tsc --noEmit -p tsconfig.json --skipLibCheck false\nnode_modules/vite/client.d.ts(251,18): error TS2300: Duplicate identifier 'content'.\ntests/raw.d.ts(8,18): error TS2300: Duplicate identifier 'content'.\nAs configured the build is clean (`npx tsc --noEmit -p tsconfig.json` -> exit 0) only because tsconfig.json sets `skipLibCheck: true`, which skips checking declaration files. AGENTS.md:78-82 states the fix \"does **not** collide with the `declare module \\\"*?raw\\\"` in `tests/raw.d.ts` -- ambient module declarations merge\", presented as verified with tsc 7.0.2. The Learned section already contains one bullet correcting another, so an incorrect claim there is costly. tests/raw.d.ts:1-4 is also now stale: its comment says it exists \"because tsconfig's `types` array excludes `vite/client`\", which this change no longer makes true.",
+      "suggested_fix": "Delete tests/raw.d.ts (vite/client already declares `*?raw`, so the existing `?raw` imports keep typechecking) and append a corrected AGENTS.md bullet noting that the two declarations do conflict with TS2300 and that only `skipLibCheck: true` suppresses it. If tests/raw.d.ts is kept deliberately, rename its binding and say in the comment that it shadows the vite/client declaration.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "semantic",
+      "severity": "P3",
+      "file": "AGENTS.md",
+      "line": 103,
+      "rule": "css-raw-vacuous-claim",
+      "title": "AGENTS.md and the coder log overstate the css:true trap: the positive CSS assertions fail loudly without it, they do not pass vacuously",
+      "evidence": "AGENTS.md:100-105 says `import css from \"../src/style.css?raw\"` resolves to an empty string \"and every assertion on it passes vacuously\" (the same wording is in .agent-pipeline/coder-iphone-1.md, Deviations). The empty-string half is correct and the fix is justified, but the consequence is not. I reverted vitest.config.ts to its base-branch content and reran only the new file:\n$ npx vitest run tests/pwa.test.ts\n Tests  8 failed | 24 passed (32)\nAll eight failures are the `expect(css).toContain(...)` cases; `toContain` on \"\" fails. Only a negative assertion such as the `expect(css).not.toContain(\"color-scheme: dark;\")` case would pass vacuously. Restoring `css: true` returns 32 passed, so the change is load-bearing as claimed.",
+      "suggested_fix": "Append a one-line correction to the Learned bullet: positive `toContain` assertions fail outright on the empty string; it is the negative assertions that silently pass, which is the actual reason `css: true` is needed for honest guards.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 4,
+      "rule": "no-content-security-policy",
+      "title": "No Content-Security-Policy is declared, and now that a service worker persists the app shell the blast radius of any future script injection is longer-lived",
+      "evidence": "`grep -rniE 'content-security-policy|csp' index.html src/` -> no matches. The <head> block is modified by this diff (index.html:4-24 adds the viewport, color-scheme, theme-color, apple-mobile-web-app-* and manifest/icon tags), so this is on touched lines. There is no injection vector in the app today: `grep -rn 'innerHTML' src/` -> no matches, all rendering is textContent/createElement per AGENTS.md, and semgrep --config auto (466 rules, 12 files) reported 0 findings. The reason to raise it now is that a service worker caches the shell under `${base}sw.js`, so injected script that reached the cached HTML would survive reloads rather than disappearing on refresh. A meta CSP is a static, dependency-free hardening step consistent with the simplicity principle.",
+      "suggested_fix": "Add one line to <head>: `<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'\">`. The app loads nothing off-origin, so this should not need relaxing; confirm with `npm run build && npx vite preview` that the page and the worker still register.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 24,
+      "rule": "missing-favicon",
+      "title": "No favicon: every page load logs a 404 for /favicon.ico and a Safari tab or bookmark of the app shows a blank icon",
+      "evidence": "The diff adds `<link rel=\"apple-touch-icon\" sizes=\"180x180\" ...>` at index.html:24 but no `rel=\"icon\"`. Measured on a dev load (.agent-pipeline/qa/iphone-real4-dev-events.json, check DEV-clean-console): `console[error] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://localhost:5174/favicon.ico`. The apple-touch-icon only covers the Home Screen; the browser-tab icon is a separate link relation.",
+      "suggested_fix": "Add `<link rel=\"icon\" href=\"/apple-touch-icon-180.png\" type=\"image/png\" />` next to the existing icon link. It reuses the 462-byte PNG already committed, so it costs one line and no new file. Pure taste, not blocking.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "public/manifest.webmanifest",
+      "line": 8,
+      "rule": "manifest-colours-dark-only",
+      "title": "Manifest theme and background colours are dark-only, so a light-mode user gets a dark launch screen before the light palette paints",
+      "evidence": "public/manifest.webmanifest:8-9 are `\"theme_color\": \"#11131a\"` and `\"background_color\": \"#11131a\"`, while index.html ships a scheme-aware pair (`<meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#f4f6f9\">` and the dark `#11131a`) and src/style.css now paints light mode at `rgb(244, 246, 249)` (measured: .agent-pipeline/qa/iphone-real-se-375-palette.json). A manifest has no media-query form, so this cannot be fixed inside the manifest; research-iphone.md section 10 question 7 already chose the dark values deliberately and named the brief dark launch flash as the accepted cost. Recorded only so the trade-off is visible, not as a defect.",
+      "suggested_fix": "Leave it. If the flash ever matters, `background_color` is the launch-screen colour and could be set to a neutral mid value, at the cost of being wrong for both schemes.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "src/sw.js",
+      "line": 29,
+      "rule": "sw-cache-prefix-collision",
+      "title": "The activate handler's `macros-` cache prefix is broader than this app, so on a shared origin it can delete another app's cache",
+      "evidence": "src/sw.js:28-30: `// Cache Storage is per origin, not per scope, so only this app's caches are removed.` then `.then((keys) => keys.filter((key) => key.startsWith(\"macros-\") && key !== CACHE)).then((stale) => Promise.all(stale.map((key) => caches.delete(key))))`. The comment's claim is only as strong as the prefix. Cache Storage is per origin as the comment states, so a co-tenant app on the same origin using any cache named `macros-*` would be deleted on every activate here. The app's own localStorage keys already use the unambiguous `macro-tracker:` prefix (AGENTS.md: `macro-tracker:entries:v1`, `macro-tracker:state:v2`), so the shorter prefix is also internally inconsistent. On the deletion-completeness question raised for this review: the filter is correct and leaves nothing unbounded behind, because it matches every `macros-` key except the current one and deletes them all on each activate. Verified by the repo's harness: `node scripts/check-sw.mjs http://localhost:4173/` -> `ok activate deleted the stale macros cache`, `ok activate kept the current cache`, `ok activate left another origin tenant's cache alone` (14/14 checks passed). Requires a name collision to bite, so P3.",
+      "suggested_fix": "Namespace the cache like the storage keys: build the name as `macro-tracker:cache:v1-${version}` in vite.config.ts and filter on `key.startsWith(\"macro-tracker:cache:\")`.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "src/sw.js",
+      "line": 55,
+      "rule": "sw-no-redirected-response-guard",
+      "title": "The cache-write guard does not check response.redirected; the existing ok and basic checks already cover the cross-origin and opaque cases, so this is defence in depth only",
+      "evidence": "Checked against the code as requested rather than against the coder's summary. src/sw.js:37 `if (request.method !== \"GET\") return;` and src/sw.js:38 `if (new URL(request.url).origin !== self.location.origin) return;` restrict handling to same-origin GET. src/sw.js:55 `if (response.ok && response.type === \"basic\") {` is the cache-write guard. This satisfies the required property: `response.ok` is false for an opaque response (status 0) and `type === \"basic\"` additionally excludes `cors`, `opaque`, `opaqueredirect` and `error`, so no opaque or cross-origin response can be written. Confirmed behaviourally by scripts/check-sw.mjs: `ok ignores cross-origin` and `ok ignores non-GET`. What is absent is a `!response.redirected` term, so a same-origin request that followed a same-origin redirect is stored and later replayed from cache. For this app the precache list is generated from real built filenames (verified: dist/sw.js PRECACHE lists `/`, the hashed CSS and JS, the icon and the manifest), none of which redirect, so there is no reachable defect today.",
+      "suggested_fix": "Tighten the guard to `if (response.ok && response.type === \"basic\" && !response.redirected)`. One term, no behaviour change for the current build.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "vite.config.ts",
+      "line": 34,
+      "rule": "dead-index-html-filter",
+      "title": "The `fileName !== \"index.html\"` filter in the precache builder is dead: index.html is never a bundle key at generateBundle",
+      "evidence": "vite.config.ts:33-35 filters the bundle keys with `.filter((fileName) => fileName !== \"index.html\")`. Measured with a probe plugin whose own generateBundle logs the keys, run against this repo's vite 8.4.1 and this config:\nBUNDLE KEYS: [\"assets/index-z4jwjucn.js\",\"assets/index-umTJOFOu.css\",\"sw.js\"]\nVite emits the HTML after generateBundle, so the predicate never excludes anything. Harmless and arguably defensive -- the emitted list is correct either way (`dist/sw.js` precache is `[\"/\", \"/assets/index-umTJOFOu.css\", \"/assets/index-z4jwjucn.js\", \"/apple-touch-icon-180.png\", \"/manifest.webmanifest\"]`, exactly the six dist files minus index.html, which \"/\" serves, and minus sw.js itself) -- but the line and the surrounding comment suggest a case that does not occur.",
+      "suggested_fix": "Either drop the filter, or keep it and note in the comment that it is defensive because Vite emits index.html after this hook.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "functionality",
+      "severity": "P3",
+      "file": "vite.config.ts",
+      "line": 37,
+      "rule": "publicdir-enoent",
+      "title": "The precache builder tests publicDir for truthiness, not existence, so a missing public/ fails the build with a bare scandir error",
+      "evidence": "vite.config.ts:37-38 reads `const copied = publicDir ? readdirSync(publicDir, { withFileTypes: true })`. `config.publicDir` is a resolved absolute path and is truthy even when the directory does not exist (it is only `\"\"` for `publicDir: false`). Reproduced by building with publicDir pointed at a missing directory:\n$ node .agent-pipeline/probe-review-iphone-1.mjs   # vite build, configFile ./vite.config.ts, publicDir \"./does-not-exist\"\n[plugin macros-service-worker]\nError: ENOENT: no such file or directory, scandir '/home/roma...\nNot reachable today (public/ holds the committed manifest and icon, and `npm run build` is clean), but the failure mode is an unexplained ENOENT attributed to the plugin rather than a clear message.",
+      "suggested_fix": "Guard with existence as well as truthiness, e.g. `publicDir && existsSync(publicDir) ? readdirSync(...) : []`.",
+      "on_changed_lines": true
+    }
+  ],
+  "escalation_reasons": [],
+  "notes": []
+}

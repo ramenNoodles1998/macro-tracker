@@ -2,8 +2,26 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover lets the page paint under the notch; style.css keeps content out
+         of it with env(safe-area-inset-*). No maximum-scale/user-scalable: pinch zoom stays. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Macro Counter</title>
+
+    <!-- Declared up front, not injected later, so the browser knows both schemes are supported. -->
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6f9" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#11131a" />
+
+    <!-- iOS 26+ needs none of this, but iOS 18 and older still read the capable meta tag.
+         status-bar-style stays "default": the deprecated translucent variant puts fixed
+         light glyphs over the page, which is unreadable in light mode. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Macros" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- Absolute paths: Vite rewrites public/ references with the configured base. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>

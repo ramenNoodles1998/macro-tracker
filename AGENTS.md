@@ -65,3 +65,66 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   preventing a second migration, and a v2 payload that cannot be read is parked verbatim under
   `macro-tracker:state:v2:corrupt` before it is replaced. Also: the "extremely simple" product
   principle is recorded twice in this section already — do not add a third copy.
+
+- 2026-12-06 — `tsconfig.json`'s `include` is `["src","tests"]`, so `vite.config.ts`,
+  `vitest.config.ts` and any `.js` file under `src/` are never seen by `tsc --noEmit` (`allowJs` is
+  false). Node builtins are therefore safe in `vite.config.ts` — **but only while no test imports
+  it.** A test doing `import { x } from "../vite.config"` pulls the config into the program and
+  fails the typecheck with `TS2591: Cannot find name 'node:fs' / 'node:crypto' / 'process'`, because
+  `node_modules/@types` holds only `chai`, `deep-eql` and `estree`; there is no `@types/node`.
+  Verify build config from tests by importing it as text (`../vite.config.ts?raw`), not as a module.
+- 2026-12-06 — Fix for the TS2882/`import.meta.env` gap recorded above: add a one-line
+  `src/vite-env.d.ts` containing `/// <reference types="vite/client" />`. Verified with tsc 7.0.2
+  that this makes `import.meta.env.BASE_URL`/`PROD` and side-effect CSS imports typecheck, needs no
+  `tsconfig.json` edit, adds no dependency (vite is already a devDependency), and does **not**
+  collide with the `declare module "*?raw"` in `tests/raw.d.ts` — ambient module declarations merge.
+  Without it, `import.meta.env` fails as `TS2339: Property 'env' does not exist on type 'ImportMeta'`.
+- 2026-12-06 — Vite 8.4.1 base behaviour, verified by building with `VITE_BASE=/sub/`: references to
+  `public/` files written in `index.html` (`<link rel="manifest" href="/manifest.webmanifest">`,
+  apple-touch-icon, and `/src/*` entries) are rewritten with the base automatically, and
+  `import.meta.env.BASE_URL` is inlined as a string literal. **Files inside `public/` are copied
+  byte-for-byte with no `%ENV%` substitution** — a `%BASE_URL%` written inside a public file stays
+  literal in `dist/`. So a web app manifest in `public/` must use URLs relative to itself (`"./"`),
+  which the manifest spec resolves against the manifest URL and which is therefore correct under any
+  base.
+- 2026-12-06 — A valid, fully opaque PNG can be produced with nothing but node 22's `node:zlib`:
+  write IHDR with colour type 2 (truecolour RGB, so the file has no alpha channel at all), one IDAT
+  of `deflateSync` over scanlines each prefixed with filter byte 0, then IEND, with a hand-rolled
+  CRC32 table. A 180x180 icon comes out at 462 bytes and `file(1)` reports
+  "PNG image data, 180 x 180, 8-bit/color RGB, non-interlaced". That is how `apple-touch-icon` art
+  gets committed here without adding an image dependency.
+- 2026-12-06 — iOS input-zoom trap in `src/style.css`: the `input` rule uses `font: inherit`, and
+  the saved-food and goals fields are wrapped in `<label>` which sets `font-size: 0.85rem`, so those
+  8 fields compute to 13.6px and iOS Safari zooms the page on focus. The 4 `.adjust` fields inherit
+  16px from `body` and are fine. Fields need an explicit `font-size: 1rem`, not `inherit`.
+- 2026-12-06 — Testing CSS as text needs `css: true` in `vitest.config.ts`. Vitest does not process
+  CSS by default, and that short-circuit happens before the `?raw` loader, so
+  `import css from "../src/style.css?raw"` resolves to an **empty string** (measured: length 0, and
+  `?inline` is 0 too) and every assertion on it passes vacuously. With `css: true` the same import
+  returns the real 5.3 kB of text. No query can dodge it, because vite's CSS test matches the path
+  before the `?`. Reading the file with `node:fs` instead fails `tsc` (no `@types/node`).
+- 2026-12-06 — The dev server does **not** 404 an unknown path: `npm run dev` answers `/sw.js` with
+  the SPA fallback, `200 text/html`. So a service worker registration must be guarded by
+  `import.meta.env.PROD` (false in dev) rather than relying on a failed fetch; without the guard the
+  browser tries to install the HTML page as a worker and logs a MIME-type error on every reload.
+  The emitting plugin is `apply: "build"`, so there is no worker in dev at all, and `vite preview`
+  is where offline behaviour gets tested.
+- 2026-12-06 — Service-worker precache trap, measured not guessed: `cache.addAll(urls)` stores each
+  response under a request built from a *plain URL string*, which sends no `Origin` header, but the
+  browser fetches the module script and the `crossorigin` stylesheet in **CORS mode**, which does.
+  `vite preview` answers `Vary: Origin` (`curl -sI .../assets/index-*.css` → `Vary: Origin`), so the
+  stored entry is a non-matching variant and a variant-sensitive lookup misses: offline reload after
+  a single online visit died with `net::ERR_FAILED` on the CSS and JS, rendering an unstyled page of
+  zeros while localStorage still held the day. The fix is `cache.match(request, { ignoreVary: true })`
+  in `src/sw.js` — correct here because every precached URL is same-origin and content-hashed, so the
+  URL is the only identity that matters. Both lookups also go through `(await caches.open(CACHE))`
+  rather than the origin-wide CacheStorage search, which scans every cache on the origin and would
+  let a co-tenant app answer for our shell. Loading the page twice online hides the bug (the second
+  load re-stores the asset under an Origin-bearing request), which is why a casual manual check passes.
+- 2026-12-06 — A stub is only worth the fidelity it has: `scripts/check-sw.mjs` reported 14/14 on the
+  build that was broken above, because its fake Cache was a `Map` keyed by absolute URL and could not
+  model `Vary` at all. It now stores the request next to the response, honours `Vary`/`ignoreVary`,
+  and asks for subresources in `mode: "cors"` like a browser does — so it fails 17/19 on the old
+  worker and passes 19/19 on the fixed one. It self-starts `vite preview` (needs `--bypass-lock`:
+  vite 8 refuses a second preview per project) and runs as `npm run check:sw`, kept out of
+  `npm test` because it needs a build and a server. It still cannot replace a browser.
