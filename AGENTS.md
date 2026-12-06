@@ -97,3 +97,15 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   the saved-food and goals fields are wrapped in `<label>` which sets `font-size: 0.85rem`, so those
   8 fields compute to 13.6px and iOS Safari zooms the page on focus. The 4 `.adjust` fields inherit
   16px from `body` and are fine. Fields need an explicit `font-size: 1rem`, not `inherit`.
+- 2026-12-06 — Testing CSS as text needs `css: true` in `vitest.config.ts`. Vitest does not process
+  CSS by default, and that short-circuit happens before the `?raw` loader, so
+  `import css from "../src/style.css?raw"` resolves to an **empty string** (measured: length 0, and
+  `?inline` is 0 too) and every assertion on it passes vacuously. With `css: true` the same import
+  returns the real 5.3 kB of text. No query can dodge it, because vite's CSS test matches the path
+  before the `?`. Reading the file with `node:fs` instead fails `tsc` (no `@types/node`).
+- 2026-12-06 — The dev server does **not** 404 an unknown path: `npm run dev` answers `/sw.js` with
+  the SPA fallback, `200 text/html`. So a service worker registration must be guarded by
+  `import.meta.env.PROD` (false in dev) rather than relying on a failed fetch; without the guard the
+  browser tries to install the HTML page as a worker and logs a MIME-type error on every reload.
+  The emitting plugin is `apply: "build"`, so there is no worker in dev at all, and `vite preview`
+  is where offline behaviour gets tested.
