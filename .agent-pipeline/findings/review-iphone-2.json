@@ -1,0 +1,39 @@
+{
+  "stage": "review",
+  "round": 2,
+  "findings": [
+    {
+      "category": "maintainability",
+      "severity": "P2",
+      "file": "scripts/check-sw.mjs",
+      "line": 177,
+      "rule": "sw-harness-dispatch-swallows-rejection",
+      "title": "dispatch() returns undefined both when the worker ignored an event and when it handled it and the response rejected, so the two \"ignores ...\" checks can pass on a worker that hijacks the request",
+      "evidence": "New this round (scripts/check-sw.mjs:177-184):\n\n    if (responded === undefined) return undefined;\n    // A worker that falls through to the network while offline rejects here. That is a\n    // failed check, not a crashed harness.\n    try {\n      return await responded;\n    } catch {\n      return undefined;\n    }\n\nBoth branches yield `undefined`, and the two checks at scripts/check-sw.mjs:217-218 assert exactly `=== undefined` to mean \"the worker did not handle this\". They run while `online === false` (set at line 203, restored to true only at line 221), so a worker that *does* handle them by going to the network rejects, and the check still passes.\n\nReproduced. I patched the built worker to wrongly hijack non-GET traffic:\n\n  $ npm run build\n  # dist/sw.js: replaced\n  #   if (request.method !== \"GET\") return;\n  # with\n  #   if (request.method !== \"GET\") { event.respondWith(fetch(request)); return; }\n  $ node scripts/check-sw.mjs\n  ok   ignores non-GET\n  19/19 checks passed for base /\n  EXIT=0\n\nA worker that violates the property is reported as satisfying it. This is the same false-pass class as the round 1 P1 `sw-harness-false-pass` (which IS fixed -- see my summary), but it is confined to the two auxiliary \"ignores\" checks and the shipped src/sw.js is correct: src/sw.js:62-63 returns early for non-GET and cross-origin, verified by reading. Hence P2, not P1: no product defect, a blind spot in the tool. Note the pre-round-2 harness had no try/catch, so this path used to crash loudly instead of passing silently.",
+      "suggested_fix": "Track handling separately from the resolved value so the two states cannot collide, e.g. set a `handled` flag in `respondWith` and return `{ handled, response }` (or a `REJECTED` sentinel on catch), then assert `handled === false` in the two \"ignores\" checks and treat handled-but-rejected as a FAIL. Keeping `online = true` for those two checks would mask the problem rather than fix it.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "semantic",
+      "severity": "P2",
+      "file": "src/sw.js",
+      "line": 51,
+      "rule": "precache-all-content-hashed-claim-false",
+      "title": "The new comment justifying ignoreVary claims every precached URL is content-hashed; three of the five are not, and AGENTS.md now repeats the claim as long-lived memory",
+      "evidence": "src/sw.js:51-52 (added this round):\n\n *    first reload after a single online visit. Every precached URL is same-origin and\n *    content-hashed, so the URL is the only identity that means anything here.\n\nThe generated list contradicts the \"content-hashed\" half. From `npm run build`, dist/sw.js:\n\n  const PRECACHE = [\n    \"/\",\n    \"/assets/index-umTJOFOu.css\",\n    \"/assets/index-z4jwjucn.js\",\n    \"/apple-touch-icon-180.png\",\n    \"/manifest.webmanifest\"\n  ];\n\nThree of five entries carry no content hash: the shell `/`, `/apple-touch-icon-180.png` and `/manifest.webmanifest`. Same under `VITE_BASE=/macros/` (`/macros/`, `/macros/apple-touch-icon-180.png`, `/macros/manifest.webmanifest`).\n\nThe decision itself is still right -- `ignoreVary` is safe because every precached URL is same-origin and the app serves one representation per URL, which is the argument that actually carries it. Only the stated reason is overbroad. It matters because AGENTS.md:117-118 now repeats it verbatim (\"correct here because every precached URL is same-origin and content-hashed\") in a section the repo's own header declares append-only (\"Append to 'Learned'; never rewrite\"), so a reader cannot correct it in place and this file already carries three correction-bullets from earlier rounds. A maintainer who believes the claim could extend the cache-first branch to a genuinely mutable URL.",
+      "suggested_fix": "Narrow the claim in src/sw.js to the property being relied on, e.g. \"every precached URL is same-origin and has exactly one representation, so the URL is the only identity that matters; Origin is not a meaningful variant here\". Then append (do not edit) one dated AGENTS.md bullet correcting the \"content-hashed\" wording, since the shell, manifest and icon are precached unhashed.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "qa",
+      "severity": "P3",
+      "file": "scripts/check-sw.mjs",
+      "line": 76,
+      "rule": "sw-harness-single-variant-per-url",
+      "title": "FakeCache stores one entry per URL, so it cannot hold two Vary variants of the same URL and cannot reproduce the \"loading twice online hides the bug\" behaviour",
+      "evidence": "scripts/check-sw.mjs:75-88: `this.entries = new Map()` keyed by `abs(url)`, and `put()` does `this.entries.set(abs(request), ...)`, so a runtime `put` of the CORS-mode variant replaces the precached no-Origin variant instead of coexisting with it. A real Cache keeps both (put only evicts entries that match per the Vary rule). Consequence: the harness cannot model the sequence recorded in AGENTS.md:120-121 (\"Loading the page twice online hides the bug (the second load re-stores the asset under an Origin-bearing request)\"), which is the reason a casual manual check passed in round 1. The LIMIT comment at scripts/check-sw.mjs:14-19 lists redirects, ranges, opaque responses and quota as unmodelled, but not this. No check is currently wrong because of it -- the 17/19 vs 19/19 inversion is unaffected (I reproduced both). Nit, informational.",
+      "suggested_fix": "Either store a list of entries per URL and apply varyMatches across them, or add single-variant-per-URL to the LIMIT comment so the gap is documented rather than discovered.",
+      "on_changed_lines": true
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "stage": "review",
+  "round": 1,
+  "findings": [
+    {
+      "category": "functionality",
+      "severity": "P0",
+      "file": ".agent-pipeline/coder-iphone-1.md",
+      "rule": "no-implementation-on-branch",
+      "title": "Nothing was implemented: agent/iphone-pwa is the same commit as the base branch, so the diff under review is empty",
+      "evidence": "git rev-parse HEAD agent/simple-macro-counter -> both 'fc74a69698db9c8f507de97318d27f6ce0b15344'. 'git log --oneline agent/simple-macro-counter..HEAD' prints nothing. 'git diff --stat agent/simple-macro-counter...HEAD' prints nothing. 'git status -u --porcelain' shows only ' M .agent-pipeline/round' (the orchestrator's own round counter) and no untracked files. 'git merge-base agent/simple-macro-counter HEAD' = fc74a69, i.e. HEAD is the merge base. There is no code to review and none of requirements 1-5 is met.",
+      "suggested_fix": "Re-run stage 1 (research) and stage 2 (coder) on agent/iphone-pwa and commit the work before review. Review cannot approve an empty diff.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "maintainability",
+      "severity": "P1",
+      "file": ".agent-pipeline/research-iphone.md",
+      "rule": "missing-pipeline-artifacts",
+      "title": "The research plan and coder log this stage is required to read do not exist",
+      "evidence": "The stage brief instructs: 'Read .agent-pipeline/research-iphone.md for the acceptance criteria and .agent-pipeline/coder-iphone-1.md for the coder's log'. Both reads failed: \"'/home/roman/work/macro-tracker/.agent-pipeline/research-iphone.md' does not exist\" and \"'/home/roman/work/macro-tracker/.agent-pipeline/coder-iphone-1.md' does not exist\". 'ls .agent-pipeline/' lists only SUMMARY.md, coder-1.md, coder-2.md, findings/, gate-1.json, gate-2.json, history.json, qa/, research.md, round -- all from the previous (simple-macro-counter) run. There are therefore no acceptance criteria to review against and no 'Disputed' notes to accept or reject.",
+      "suggested_fix": "Have stage 1 write .agent-pipeline/research-iphone.md and stage 2 write .agent-pipeline/coder-iphone-1.md, leaving the previous run's research.md and coder-*.md untouched.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "functionality",
+      "severity": "P0",
+      "file": "index.html",
+      "rule": "missing-pwa-manifest-and-apple-meta",
+      "title": "Requirement 1 unmet: no web app manifest, no apple-touch-icon, no apple-mobile-web-app meta tags, no status-bar style",
+      "evidence": "grep -rniE 'manifest|apple-touch|apple-mobile|standalone' index.html src/ README.md AGENTS.md package.json -> '(NO MATCHES AT ALL)'. 'git ls-files | grep -Ei \"manifest|icon|\\.png\"' -> '(none tracked)'. 'ls -la public' -> 'ls: cannot access public: No such file or directory', so the required 180x180 apple-touch-icon PNG is not committed. index.html head (lines 1-8) contains only charset, viewport, title and the stylesheet link.",
+      "suggested_fix": "Add public/manifest.webmanifest (name \"Macros\", display \"standalone\", theme_color), commit public/apple-touch-icon-180.png, and add <link rel=\"manifest\">, <link rel=\"apple-touch-icon\">, <meta name=\"apple-mobile-web-app-capable\">, <meta name=\"apple-mobile-web-app-title\" content=\"Macros\"> and <meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\"> (or black-translucent paired with safe-area padding) to index.html.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "functionality",
+      "severity": "P0",
+      "file": "index.html",
+      "rule": "missing-service-worker",
+      "title": "Requirement 2 unmet: no service worker, no precache, no cache versioning, so the app does not work offline",
+      "evidence": "grep -rniE 'serviceWorker' index.html src/ -> no matches. After 'npm run build', 'find dist -type f | sort' emits exactly three files: dist/assets/index-2xnW9kRR.css, dist/assets/index-CXzxKwlt.js, dist/index.html. 'find dist -iname \"*sw*\"' -> '(none: no manifest, no service worker, no icon emitted)'. There is no registration call and no cache-name constant anywhere in the repo.",
+      "suggested_fix": "Add a hand-written service worker that precaches the hashed app shell, with a single CACHE_VERSION constant, deletion of all other caches in the activate handler, and a navigation fallback. Because Vite emits content-hashed asset names, generate or inject the precache list at build time (a small Vite closeBundle hook reading the emitted bundle) rather than hard-coding filenames, otherwise cache.addAll rejects and install fails, leaving no offline support.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "functionality",
+      "severity": "P0",
+      "file": "vite.config.ts",
+      "rule": "missing-vite-base-env",
+      "title": "Requirement 4 unmet: there is no vite.config.ts, so VITE_BASE is ignored and the build is hard-wired to the root path",
+      "evidence": "'ls -la vite.config.*' -> 'ls: cannot access vite.config.*: No such file or directory'. grep for 'VITE_BASE' across index.html, src/, README.md, AGENTS.md, package.json -> no matches. Ran 'VITE_BASE=/macros/ npm run build': build succeeded but 'grep -oE \"(src|href)=\\\"[^\\\"]*\\\"\" dist/index.html' returned 'src=\"/assets/index-CXzxKwlt.js\"' and 'href=\"/assets/index-2xnW9kRR.css\"' -- still absolute root paths, identical to the default build. Serving that dist from /macros/ yields 404s for every asset.",
+      "suggested_fix": "Add vite.config.ts with 'base: process.env.VITE_BASE ?? \"/\"' and derive the manifest href, icon href, service-worker registration URL and SW scope from import.meta.env.BASE_URL / the configured base. Verify by rebuilding with and without VITE_BASE and diffing dist/index.html.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "accessibility",
+      "severity": "P1",
+      "file": "index.html",
+      "line": 5,
+      "rule": "missing-viewport-fit-safe-area",
+      "title": "Requirement 3 partly unmet: viewport lacks viewport-fit=cover and no env(safe-area-inset-*) padding exists",
+      "evidence": "index.html:5 is '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />' -- no 'viewport-fit=cover'. grep -nE 'safe-area' src/style.css -> no matches; src/style.css 'main' rule uses a flat 'padding: 1rem 1rem 3rem'. Installed to the Home Screen on a notched iPhone, content renders under the notch and the home indicator.",
+      "suggested_fix": "Set content=\"width=device-width, initial-scale=1, viewport-fit=cover\" and add env(safe-area-inset-top/right/bottom/left) to the main/body padding with a non-env fallback.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "accessibility",
+      "severity": "P1",
+      "file": "src/style.css",
+      "line": 11,
+      "rule": "no-prefers-color-scheme",
+      "title": "Requirement 3 partly unmet: the theme is hard-coded dark and ignores prefers-color-scheme",
+      "evidence": "src/style.css:11 declares 'color-scheme: dark;' unconditionally inside the :root block (variables --bg: #11131a, --text: #f2f4f8 are dark-only). grep -nE '@media|prefers-color-scheme' src/style.css finds no media query at all and the earlier repo-wide grep for 'prefers-color-scheme' returned no matches, so a light-mode phone still gets the dark palette.",
+      "suggested_fix": "Declare 'color-scheme: light dark' and move the palette into a light default plus an '@media (prefers-color-scheme: dark)' override (or vice versa), keeping the existing contrast ratios noted in the comment at src/style.css:8.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "maintainability",
+      "severity": "P1",
+      "file": "README.md",
+      "rule": "missing-iphone-readme-section",
+      "title": "Requirement 5 unmet: README has no 'Use it on your iPhone' section and no note about Safari storage eviction",
+      "evidence": "The full README.md (read at review time) contains the title 'Macro Counter', a description paragraph, a daily-reset paragraph, a storage/migration paragraph and the four npm commands. grep -niE 'iphone|safari|home screen|evict' README.md returns no matches. AGENTS.md likewise has no bullet recording any iPhone/PWA decision.",
+      "suggested_fix": "Add a short 'Use it on your iPhone' section (open the URL in Safari, tap Share, Add to Home Screen) stating that data lives only on that phone and that Safari can evict storage for sites not added to the Home Screen, so installing matters. Append one dated bullet to AGENTS.md '## Learned' recording the PWA/offline decisions -- and do not add a third copy of the 'extremely simple' principle, which AGENTS.md already records twice.",
+      "on_changed_lines": false
+    }
+  ]
+}

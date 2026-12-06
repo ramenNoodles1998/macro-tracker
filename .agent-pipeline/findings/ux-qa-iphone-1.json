@@ -1,0 +1,50 @@
+{
+  "stage": "ux-qa",
+  "round": 1,
+  "findings": [
+    {
+      "category": "qa",
+      "severity": "P0",
+      "file": "src/sw.js",
+      "line": 51,
+      "rule": "offline-first-load-vary-miss",
+      "title": "Offline after first load does not work: the precached CSS and JS are never served, so the app reloads unstyled with every number showing 0 while the real data sits in localStorage",
+      "evidence": "Requirement 2 / AC2 in .agent-pipeline/research-iphone.md says: 'go offline and reload: the app renders and today's numbers are intact'. It does not. Reproduced deterministically, 3/3, in Chromium 159.0.8154.6 with Playwright device emulation at 375x667 (dsf 2, touch) against the project's own `npm run build && npx vite preview --port 4173`.\n\nScript: .agent-pipeline/qa/iphone-real-offline-matrix.mjs (scenario A = one online load, then context.setOffline(true) and reload — the actual first-visit case). Log: .agent-pipeline/qa/iphone-real-offline-matrix.log\n\n  vite-preview scenario A run 1: controlledBeforeOffline=true styled=false liveNumbers=false sheets=1 bodyBg=rgba(0, 0, 0, 0) #protein-value=0 #kcal=0 buttons=11 requestfailed=[\"assets/index-z4jwjucn.js :: net::ERR_FAILED\",\"assets/index-umTJOFOu.css :: net::ERR_FAILED\"] reloadErr=null\n  (runs 2 and 3 identical)\n\nlocalStorage still held {protein:112,carbs:180,fat:61,alcohol:14} for today, so the user sees their whole day as zeros on an unstyled page. Screenshots: .agent-pipeline/qa/iphone-real-offline-reload-se375.png and iphone-real-offline-debug.png (no stylesheet, browser default fonts, '0 g' in every slot).\n\nSame failure under the sub-path build (.agent-pipeline/qa/iphone-real2-results.json, AC2-offline-reload-subpath):\n  under /macros/, offline reload after ONE online load: #protein-value=0 #kcal=0 bodyBg=rgba(0, 0, 0, 0) requestfailed=[\"assets/index-CN4CszMr.js :: net::ERR_FAILED\",\"assets/index-umTJOFOu.css :: net::ERR_FAILED\"]\n\nMECHANISM, isolated by a controlled experiment. `vite preview` sends `Vary: Origin` on every response (`curl -sI http://localhost:4173/assets/index-umTJOFOu.css` -> `Vary: Origin`). The precache stores the assets via `cache.addAll(PRECACHE)` with plain URL strings, i.e. requests that carry no `Origin` header. The real subresource requests do carry `Origin` (module scripts are always CORS-mode, and Vite additionally emits `crossorigin` on both tags: `dist/index.html:25` `<script type=\"module\" crossorigin src=\"/assets/index-z4jwjucn.js\">`, `:26` `<link rel=\"stylesheet\" crossorigin href=...>`). Under `Vary: Origin` the stored variant therefore does not match, `caches.match(request)` at src/sw.js:51 misses, the handler falls through to `fetch(request)`, and that fails offline.\n\nTwo controls confirm the mechanism:\n1. Same build served by `python3 -m http.server` (no Vary header): scenario A passes 3/3 — `styled=true liveNumbers=true #protein-value=112 #kcal=1815 requestfailed=[]`.\n2. Patching only dist/sw.js (gitignored, no source touched) to `caches.match(request, { ignoreVary: true })` makes scenario A pass 3/3 on the same `vite preview` server: `vite-preview-WITH-ignoreVary scenario A run 1..3: styled=true liveNumbers=true #protein-value=112 #kcal=1815 requestfailed=[]`.\n\nIt only appears to work if the page is loaded twice while online: the second (controlled) load misses the cache, fetches from the network and re-stores the asset under the Origin-bearing request, after which offline works (scenario B passes 3/3). That is why a quick manual check passes and the real first-visit path does not.",
+      "suggested_fix": "In src/sw.js line 51, look the asset up with `caches.match(request, { ignoreVary: true })`. The precache list is a fixed set of same-origin, content-hashed URLs, so URL identity is the only matching key that matters and ignoring Vary is correct here (the navigation fallback at line 44 already matches by URL string and is unaffected). Then re-run .agent-pipeline/qa/iphone-real-offline-matrix.mjs against `npx vite preview` and require scenario A to pass.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "qa",
+      "severity": "P1",
+      "file": "scripts/check-sw.mjs",
+      "line": 40,
+      "rule": "sw-harness-false-pass",
+      "title": "The service-worker harness cannot catch the offline bug it was written for: its fake Cache is a URL-keyed Map, so it reports 'offline asset served from cache' while a real browser fails",
+      "evidence": "scripts/check-sw.mjs:30-41 models Cache Storage as a plain Map keyed by absolute URL:\n\n  async addAll(urls) { for (const url of urls) { ... this.entries.set(abs(url), response); } }\n  async put(request, response) { this.entries.set(abs(request), response); }\n  async match(request) { return this.entries.get(abs(request)); }\n\nReal `Cache.match` additionally honours the stored response's `Vary` header, which is exactly the rule that breaks offline mode (see finding offline-first-load-vary-miss). Because the stub ignores it, the harness is green on the broken build:\n\n  $ npm run build && npx vite preview --port 4173 --bypass-lock &\n  $ node scripts/check-sw.mjs http://localhost:4173/\n  ok   offline navigation serves the cached shell (6845 bytes)\n  ok   offline asset served from cache\n  14/14 checks passed for base /\n\nwhile the same build in Chromium fails the same assertion 3/3 (.agent-pipeline/qa/iphone-real-offline-matrix.log). The harness is also not wired into the gate: package.json has only `dev`, `build`, `typecheck`, `test`, so nothing runs it automatically, and `npm test`'s 161 tests are all text-level and cannot observe fetch behaviour either.",
+      "suggested_fix": "Either make FakeCache honour Vary (store the request alongside the response and compare the header names listed in the stored response's `Vary` before returning a hit), or drop the offline-fetch assertions from the stub and keep it to what a stub can honestly prove (precache list contents, cache naming, activate cleanup). Add one line to the harness header stating that real offline behaviour is only verifiable in a browser, and point at .agent-pipeline/qa/iphone-real-offline-matrix.mjs as the browser check.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 24,
+      "rule": "missing-favicon",
+      "title": "No favicon: every page load logs a 404 for /favicon.ico and a Safari tab or bookmark of the app shows a blank icon",
+      "evidence": "The diff adds `<link rel=\"apple-touch-icon\" sizes=\"180x180\" ...>` at index.html:24 but no `rel=\"icon\"`. Measured on a dev load (.agent-pipeline/qa/iphone-real4-dev-events.json, check DEV-clean-console): `console[error] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://localhost:5174/favicon.ico`. The apple-touch-icon only covers the Home Screen; the browser-tab icon is a separate link relation.",
+      "suggested_fix": "Add `<link rel=\"icon\" href=\"/apple-touch-icon-180.png\" type=\"image/png\" />` next to the existing icon link. It reuses the 462-byte PNG already committed, so it costs one line and no new file. Pure taste, not blocking.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "public/manifest.webmanifest",
+      "line": 8,
+      "rule": "manifest-colours-dark-only",
+      "title": "Manifest theme and background colours are dark-only, so a light-mode user gets a dark launch screen before the light palette paints",
+      "evidence": "public/manifest.webmanifest:8-9 are `\"theme_color\": \"#11131a\"` and `\"background_color\": \"#11131a\"`, while index.html ships a scheme-aware pair (`<meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#f4f6f9\">` and the dark `#11131a`) and src/style.css now paints light mode at `rgb(244, 246, 249)` (measured: .agent-pipeline/qa/iphone-real-se-375-palette.json). A manifest has no media-query form, so this cannot be fixed inside the manifest; research-iphone.md section 10 question 7 already chose the dark values deliberately and named the brief dark launch flash as the accepted cost. Recorded only so the trade-off is visible, not as a defect.",
+      "suggested_fix": "Leave it. If the flash ever matters, `background_color` is the launch-screen colour and could be set to a neutral mid value, at the cost of being wrong for both schemes.",
+      "on_changed_lines": true
+    }
+  ]
+}
