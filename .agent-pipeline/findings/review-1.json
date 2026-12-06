@@ -1,0 +1,105 @@
+{
+  "stage": "review",
+  "round": 1,
+  "findings": [
+    {
+      "category": "accessibility",
+      "severity": "P1",
+      "file": "src/main.ts",
+      "line": 118,
+      "rule": "saved-list-focus-loss",
+      "title": "Saved-item buttons are destroyed on every render, so activating Add or Delete dumps keyboard focus on <body>",
+      "evidence": "render() rebuilds the whole list with brand-new nodes on EVERY commit: `savedList.replaceChildren(...state.saved.map(savedRow));` (src/main.ts:118), and savedRow() calls `document.createElement(\"button\")` for Add and Delete each time (src/main.ts:69, 78). No focus is ever restored: `grep -rn \"focus\\|tabindex\" src/ index.html` -> \"NO focus MANAGEMENT FOUND\" (0 matches). Reproduction, keyboard only: Tab to a saved item's \"Add\" button, press Enter. The click handler calls commit() (src/main.ts:74) -> render() -> replaceChildren() removes the button that holds focus, so document.activeElement falls back to <body> and the user has to Tab from the top of the page again. The same happens on Delete (src/main.ts:81-86). Losing focus to the document start on activation is a WCAG 2.2 SC 2.4.3 Focus Order (Level A) failure. research.md section 4 specified this exact behaviour as required: \"After a delete, the <ul> is rebuilt, so move focus to the next remaining item's Delete button, or to the `Saved items` heading (tabindex=\\\"-1\\\") when the list is empty. Otherwise keyboard users are dumped at the top of the document.\" It is not implemented.",
+      "suggested_fix": "Capture the focused element's identity before the rebuild and restore it after. Minimal version: in render(), read `document.activeElement`, and if it was inside #saved-list, after replaceChildren() focus the button with the same role on the row at the same index, falling back to the next remaining row's Delete button and then to the `#saved-heading` (add tabindex=\"-1\") when the list is empty. Cheaper alternative that also removes the churn: do not rebuild the list in render() at all. Update only the rows that changed, and on delete remove just that <li> and focus the next row's Delete button.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "functionality",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 25,
+      "rule": "implicit-default-step",
+      "title": "An empty adjust field silently applies 5 g, and for alcohol that contradicts the field's own placeholder of 14",
+      "evidence": "`const DEFAULT_STEP = 5;` (src/main.ts:25) is used for all four counters: `const step = parseStep(input.value, DEFAULT_STEP);` (src/main.ts:124), with `parseStep` returning the fallback for a blank field (src/macros.ts:197-198, asserted by tests/macros.test.ts: `expect(parseStep(\"\", 5)).toBe(5)`). But the alcohol field advertises a different number: `<input id=\"alcohol-amount\" inputmode=\"decimal\" placeholder=\"14\" ...>` (index.html:66). Reproduction: leave #alcohol-amount empty and click #alcohol-add; today's alcohol rises by 5 g, not the 14 g the placeholder implies. Requirement 2 is \"the user can type an amount and add it\"; nothing asks for an implicit step, and research.md section 9 question 4 explicitly settled this the other way: \"Blank adjust input on +/-? **No-op with a hint**, no implicit default step.\" A placeholder is a hint about what the field will do, so the current pairing actively misinforms.",
+      "suggested_fix": "Either drop DEFAULT_STEP and make a blank field a no-op that writes a hint into #adjust-error (the decision recorded in research.md section 9.4), or keep a default step but make it per-counter and make the placeholders match it (5 for the three macros, 14 for alcohol). Do not leave the placeholder and the applied amount disagreeing.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P2",
+      "file": "AGENTS.md",
+      "line": 55,
+      "rule": "agents-md-wrong-correction",
+      "title": "AGENTS.md ships a \"Correction\" bullet that describes storage behaviour the code does not have, and records requirement 8 twice",
+      "evidence": "AGENTS.md:55-59 states: \"Correction to the bullet above about the v1 key: the implementation on `agent/simple-macro-counter` copies the raw v1 JSON verbatim to `macro-tracker:entries:v1:backup` and then removes `macro-tracker:entries:v1`\". The shipped code does neither. `grep -rn \"backup\\|removeItem\\|v1:backup\" src/` returns exactly one hit, a comment saying the opposite: \"src/storage.ts:5: * key is the backup, not garbage. Nothing in the app ever writes or removes it.\" There is no `:v1:backup` constant and no removeItem() call in src/. tests/storage.test.ts proves the real behaviour: \"leaves the raw v1 payload untouched as the backup\" asserts `expect(store.getItem(V1_KEY)).toBe(JSON.stringify(V1_ENTRIES))`. AGENTS.md's own header says \"Long-lived memory for agents working in this repo. Read it first\", so a future run will act on a false description of the migration and may add a dependency on a key that never exists. Separately, the diff adds the \"extremely simple\" product principle twice (AGENTS.md:20-25 and AGENTS.md:40-43), duplicating requirement 8 in the permanent memory file.",
+      "suggested_fix": "Honour the file's append-only rule: add one more dated bullet to ## Learned stating that the correction above is itself wrong and that the shipped code on this branch leaves `macro-tracker:entries:v1` byte-for-byte intact, never writes `macro-tracker:entries:v1:backup`, and relies solely on the presence of `macro-tracker:state:v2` to prevent a second migration (cite src/storage.ts loadState and the storage test). Note in the same bullet that the duplicate product-principle bullet is a duplicate, so a later run does not add a third.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "functionality",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 50,
+      "rule": "stale-today-on-rollover",
+      "title": "commit() writes to a cached `today`, so an adjustment in the first 30 s after local midnight lands in yesterday's bucket",
+      "evidence": "`let today = localDay();` (src/main.ts:28) is module state refreshed only by checkDayRollover(), which runs on a timer and on tab focus: `window.setInterval(checkDayRollover, 30_000);` and `document.addEventListener(\"visibilitychange\", checkDayRollover);` (src/main.ts:202-203). Every write goes through `state = setDay(state, today, day);` (src/main.ts:51) using that cached value. Reproduction: keep the page open and visible across local midnight and press any +/- within the next 30 s. `today` is still yesterday's date, so setDay() adds the grams to yesterday's bucket; render() then reads the same stale key, so the number appears to apply, and at the next tick the day flips and those grams are gone from the UI with no way to see or correct them (there is no history UI by design, requirement 6). Requirement 6 is \"numbers reset each local day\", so the midnight boundary is in scope.",
+      "suggested_fix": "Make the day key a read rather than a cache at the point of use: start commit() with `today = localDay();` (or call checkDayRollover() as its first statement). The interval and visibilitychange handler can stay, since their only remaining job is repainting an idle tab.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "functionality",
+      "severity": "P2",
+      "file": "src/storage.ts",
+      "line": 40,
+      "rule": "corrupt-v2-partial-no-backup",
+      "title": "A v2 record that parses but is structurally wrong is zeroed and then overwritten, with no :corrupt copy kept",
+      "evidence": "The recovery copy is written only when the payload is not a JSON object at all: `if (isRecord(parsed)) return coerceState(parsed);` then `store.setItem(CORRUPT_KEY, currentRaw);` (src/storage.ts:40-41). A record that passes isRecord() but carries a wrong-typed `days` skips the backup entirely. Reproduction: set `macro-tracker:state:v2` to `{\"version\":2,\"days\":[{\"protein\":120}],\"saved\":[],\"goals\":{}}` and load the page. isRecord() is true (an array is excluded, but the top-level object is not), so coerceState() runs; `Object.entries([...])` yields the key \"0\", `isDayKey(\"0\")` is false, so the entry is dropped and `state.days` ends up `{}` (src/macros.ts, coerceState days loop). Today reads 0 g / 0 kcal, nothing is parked under CORRUPT_KEY, and the next +/- press calls saveState() which overwrites the only copy of the record. The existing tests cover the unparseable cases only (tests/storage.test.ts: \"parks an unparsable v2 payload\", \"survives a v2 record of the wrong type and keeps it\" with `'\"hello\"'`); there is no case for a parseable object whose contents are rejected. Rated P2 rather than P1 because saveState() always emits well-formed JSON, so the trigger is external tampering or a foreign writer, not a bug on this branch.",
+      "suggested_fix": "Decide the backup from the outcome instead of the shape of the input: have coerceState (or a thin wrapper) report whether anything was dropped, and write currentRaw to CORRUPT_KEY whenever a record was read but not fully understood. A cheap equivalent: if `isRecord(parsed)` but the coerced state has no days while the raw record had a non-empty `days` value, park the raw string first. Add a storage test for the `days`-is-an-array payload above.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 21,
+      "rule": "progress-bar-scope-creep",
+      "title": "<progress> bars and the Progress.percent field are the one piece of scope creep against \"no charts\"",
+      "evidence": "index.html:21, 35, 49 add `<progress id=\"protein-bar\" max=\"100\" value=\"0\" aria-label=\"Protein goal progress\">` and siblings, backed by `percent: number` on the Progress interface (src/macros.ts:159), its computation (src/macros.ts:172), two tests, three CSS rules (src/style.css progress, progress.over) and three lines of render() wiring. The brief says \"no charts\" and research.md section 10 lists exactly this under what is deliberately not built: \"No charts, graphs, rings or progress bars; goal progress is text.\" Filed at P3 and explicitly not blocking, matching research.md section 11 item 3 (\"native elements, no dependency... taste, not a defect. Do not send the work back over it. If anything is cut for simplicity, cut these\"). Everything a user needs is already in the text: #protein-goal reads \"120 / 150 g\" and #protein-note reads \"30 g left\".",
+      "suggested_fix": "If the simplicity budget is ever revisited, delete the three <progress> elements, the `percent` field and its tests, and the two CSS rules. Nothing else depends on them.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "semantic",
+      "severity": "P3",
+      "file": "src/macros.ts",
+      "line": 200,
+      "rule": "parse-step-zero-message",
+      "title": "parseStep rejects an explicit \"0\" and the resulting message tells the user 0 is allowed",
+      "evidence": "`return n === null || n === 0 ? null : n;` (src/macros.ts:200) turns a typed \"0\" into null, and the caller reports `Enter grams between 0 and 2000 for ${key}.` (src/main.ts:126) - a range that includes the value just rejected. The two parsers also disagree about 0: `parseGrams(\"0\")` returns 0 (tests/macros.test.ts parseGrams table, `[\"0\", 0]`) while `parseStep(\"0\", 5)` returns null (tests/macros.test.ts, \"rejects junk, negatives and an explicit zero\"). Reproduction: type 0 into #protein-amount and click +; you get an error saying to enter a number between 0 and 2000.",
+      "suggested_fix": "Keep the rejection (a 0 g step is a no-op) but say what is actually required, e.g. \"Enter grams above 0 and up to 2000.\", or treat an explicit 0 as a silent no-op like the blank-field case and only error on junk, negatives and values over 2000.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "accessibility",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 16,
+      "rule": "duplicate-live-region",
+      "title": "Two nested-in-purpose polite live regions announce the same update twice",
+      "evidence": "index.html declares `<p class=\"kcal\" aria-live=\"polite\">` (index.html:13) and, immediately after, `<section class=\"numbers\" aria-label=\"Today's numbers\" aria-live=\"polite\">` (index.html:16). One +/- press updates the kcal span plus four value spans, three goal lines and three notes, so both regions fire for a single action. The section also wraps the four adjust inputs and the three <progress> elements, whose `hidden` flag is flipped during the same render (`bar.hidden = !p.hasGoal;`, src/main.ts:113), which can queue extra removal/insertion announcements. research.md section 8 called this out in advance: \"Totals must be announced: `#today` is the single polite live region. Avoid a second live region competing with it.\" Left at P3 because I have no screen-reader output to quantify the verbosity; ux-qa should confirm with a real AT run.",
+      "suggested_fix": "Keep one polite region. Either move aria-live to a single wrapper around the kcal line and the four numbers and drop it from the <section>, or keep it on the <section> and remove it from the kcal paragraph. Narrow the region so it contains only the text that changes, not the inputs and the <progress> elements.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "src/macros.ts",
+      "line": 65,
+      "rule": "unused-v1entry-export",
+      "title": "Exported V1Entry interface has no consumer",
+      "evidence": "`grep -rn \"V1Entry\" src/ tests/` returns a single line, the declaration itself: \"src/macros.ts:65:export interface V1Entry {\". migrateV1 takes `unknown` and narrows field by field (src/macros.ts, migrateV1), so the type is never applied, and the v1 tests build their fixtures as untyped literals. It is harmless documentation of the on-disk shape but it is an exported symbol the compiler cannot keep honest.",
+      "suggested_fix": "Either delete it and leave the shape described in migrateV1's doc comment (which already says \"The v1 on-disk shape: a flat array of per-food entries\"), or use it where it belongs by typing the storage test fixtures `const V1_ENTRIES: V1Entry[] = [...]` so a change to the interface has to be reconciled with the migration tests.",
+      "on_changed_lines": true
+    }
+  ]
+}

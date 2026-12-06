@@ -1,0 +1,15 @@
+[
+  {
+    "round": 1,
+    "blocking": [
+      "accessibility|src/main.ts|saved-list-focus-loss",
+      "accessibility|src/main.ts|focus-lost-on-saved-list-rerender",
+      "accessibility|src/style.css|input-boundary-contrast",
+      "accessibility|src/style.css|saved-row-overflow-320"
+    ]
+  },
+  {
+    "round": 2,
+    "blocking": []
+  }
+]
