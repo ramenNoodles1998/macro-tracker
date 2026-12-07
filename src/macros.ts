@@ -798,3 +798,9 @@ export function goalsFromSplit(kcal: number, h: SplitHandles): Goals {
   const pct = splitPercents(h);
   return splitCalories({ protein: pct.protein / 100, carbs: pct.carbs / 100, fat: pct.fat / 100 }, kcal);
 }
+
+/**
+ * The classic bodybuilding split: 40 % protein, 40 % carbs, 20 % fat of calories.
+ * One preset on purpose; the bar covers every other split.
+ */
+export const BODYBUILDING_SPLIT: SplitHandles = { a: 40, b: 80 };

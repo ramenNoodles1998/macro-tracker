@@ -43,6 +43,7 @@ const REQUIRED_IDS = [
   "split",
   "split-a",
   "split-b",
+  "split-bodybuilding",
 ];
 
 describe("index.html element contract", () => {

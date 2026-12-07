@@ -35,6 +35,7 @@ import {
   nearestSplitHandle,
   splitHandles,
   splitPercents,
+  BODYBUILDING_SPLIT,
   type SplitHandles,
   sumLog,
   type AmountKey,
@@ -185,7 +186,7 @@ function savedRow(item: SavedItem): HTMLLIElement {
 
   const kcalSpan = document.createElement("span");
   kcalSpan.className = "item-kcal";
-  kcalSpan.textContent = `${calories(item)} kcal`;
+  kcalSpan.textContent = `${calories(item)}\u00a0kcal`; // keeps "kcal" with its number
 
   const add = document.createElement("button");
   add.type = "button";
@@ -221,7 +222,19 @@ function savedRow(item: SavedItem): HTMLLIElement {
     focusAfterDelete(row);
   });
 
-  li.append(name, macros, kcalSpan, add, remove);
+  // Same two-line layout for every row, however long the name: name over its numbers on the
+  // left, buttons on the right.
+  const kcalSep = document.createTextNode(" · ");
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.append(macros, kcalSep, kcalSpan);
+  const text = document.createElement("div");
+  text.className = "row-text";
+  text.append(name, meta);
+  const actions = document.createElement("div");
+  actions.className = "row-actions";
+  actions.append(add, remove);
+  li.append(text, actions);
   return li;
 }
 
@@ -306,7 +319,7 @@ function logRow(entry: LogEntry): HTMLLIElement {
   if (entry.carbs > 0) parts.push(`C${formatGrams(entry.carbs)}`);
   if (entry.fat > 0) parts.push(`F${formatGrams(entry.fat)}`);
   if (entry.alcohol > 0) parts.push(`A${formatGrams(entry.alcohol)}`);
-  macrosSpan.textContent = `${parts.join(" ")} · ${calories(totals)} kcal`;
+  macrosSpan.textContent = `${parts.join(" ")} · ${calories(totals)}\u00a0kcal`;
 
   const removeBtn = document.createElement("button");
   removeBtn.type = "button";
@@ -320,7 +333,13 @@ function logRow(entry: LogEntry): HTMLLIElement {
     focusAfterLogDelete();
   });
 
-  li.append(timeSpan, labelSpan, macrosSpan, removeBtn);
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.append(timeSpan, document.createTextNode(" · "), macrosSpan);
+  const text = document.createElement("div");
+  text.className = "row-text";
+  text.append(labelSpan, meta);
+  li.append(text, removeBtn);
   return li;
 }
 
@@ -604,6 +623,16 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const
     if (splitDrag !== null) endSplit();
   });
 }
+
+el<HTMLButtonElement>("split-bodybuilding").addEventListener("click", () => {
+  const kcal = goalCalories(state.goals);
+  if (kcal === 0) {
+    goalsError.textContent = "Set a calorie goal first, then pick the split.";
+    return;
+  }
+  goalsError.textContent = "";
+  commitGoals(goalsFromSplit(kcal, BODYBUILDING_SPLIT));
+});
 
 for (const which of ["a", "b"] as const) {
   splitHandleEls[which].addEventListener("keydown", (ev) => {

@@ -158,7 +158,11 @@
 
           <!-- The split: two dividers on one bar. Dragging only changes how the calories
                divide; calories stay put. The grams below follow from the split. -->
-          <p class="goal-label split-label" id="split-label">Split</p>
+          <div class="split-head">
+            <p class="goal-label split-label" id="split-label">Split</p>
+            <button type="button" class="preset-btn" id="split-bodybuilding"
+                    aria-label="Use the bodybuilding split: 40% protein, 40% carbs, 20% fat">Bodybuilding 40/40/20</button>
+          </div>
           <div class="split" id="split" aria-labelledby="split-label">
             <div class="split-seg seg-protein" id="seg-protein"><span>P</span></div>
             <div class="split-seg seg-carbs" id="seg-carbs"><span>C</span></div>

@@ -111,8 +111,11 @@ describe("src/style.css: phone layout", () => {
 
   it("keeps the earlier accessibility fixes", () => {
     expect(css).toContain("--field-border: #6b7686");
-    const savedRow = css.slice(css.indexOf(".saved li {"), css.indexOf("}", css.indexOf(".saved li {")));
-    expect(savedRow).toContain("flex-wrap: wrap");
+    // Rows reflow at 320px: the text column can shrink and long names wrap inside it.
+    const savedRow = css.slice(css.indexOf(".saved li,"), css.indexOf("}", css.indexOf(".saved li,")));
+    expect(savedRow).toContain("grid-template-columns: minmax(0, 1fr) auto");
+    const name = css.slice(css.indexOf(".saved .name,"), css.indexOf("}", css.indexOf(".saved .name,")));
+    expect(name).toContain("overflow-wrap: anywhere");
   });
 });
 
