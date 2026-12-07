@@ -1,0 +1,27 @@
+{
+  "stage": "security",
+  "round": 1,
+  "findings": [
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": ".github/workflows/deploy.yml",
+      "line": 31,
+      "rule": "mutable-action-tag",
+      "title": "CI actions are referenced by mutable major-version tags rather than commit SHAs (pre-existing, not touched by this diff)",
+      "evidence": "Scanner I ran: `semgrep --config p/javascript --config p/typescript --config p/secrets --config p/xss --config p/owasp-top-ten --metrics=off .` -> 290 rules, 82 files, 7 findings, ALL of them this one rule (yaml.github-actions.security.github-actions-mutable-action-tag), and NONE in the files this diff changed. Exact flagged lines: .github/workflows/agent-pipeline.yml:37 `- uses: actions/checkout@v4`, :40 `- uses: actions/setup-node@v4`, ci.yml:18 and :21 the same two, deploy.yml:24, :25 and :31 `- uses: aws-actions/configure-aws-credentials@v4`. `git diff --name-only 318a1f61..HEAD | grep -c '^\\.github/'` returns 0, so this round touched no workflow file. deploy.yml:31 is the one that matters most because that job assumes an AWS deploy role, so a retagged v4 would run with those credentials. Prior rounds already tracked this under the same slug at P3 (.agent-pipeline/findings/security-pages-1.json).",
+      "suggested_fix": "Out of scope for this task; keep as a standing follow-up. If addressed later, pin each third-party action to a full commit SHA with the version in a trailing comment, e.g. `uses: aws-actions/configure-aws-credentials@<40-char-sha> # v4.0.2`, and prioritise deploy.yml:31 over the checkout/setup-node uses.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "index.html",
+      "rule": "no-content-security-policy",
+      "title": "No Content-Security-Policy is declared; defence in depth only, and this diff does not make it worse (pre-existing)",
+      "evidence": "`grep -rn 'Content-Security-Policy\\|http-equiv' index.html public/` returns no match. This round adds the app's first page-level `fetch()` (src/main.ts:904), which is why I re-checked it. Impact here is genuinely minimal and I am not inflating it: `grep -rnE 'innerHTML|outerHTML|insertAdjacentHTML|document\\.write|\\beval\\s*\\(|new Function' src/ index.html` returns NONE, so there is no injection sink for a CSP to backstop; `grep -rnoE 'https?://[A-Za-z0-9._/-]+' src/ index.html` and the same grep over the built `dist/assets/index-*.js` both return nothing, so there is no external origin to restrict; and the app has no server, no accounts, no cookies and no secrets. Tracked under this same slug at P3 in .agent-pipeline/findings/security-pages-1.json and security-iphone-1.json.",
+      "suggested_fix": "Leave as a follow-up. If the site ever gains a hosting layer, send a response header such as `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'` rather than adding a meta tag, since the probe, the worker and all assets are already same-origin and would satisfy it unchanged.",
+      "on_changed_lines": false
+    }
+  ]
+}

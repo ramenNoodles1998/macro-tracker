@@ -1,8 +1,12 @@
 import {
+  AMOUNT_KEYS,
+  AMOUNT_LABELS,
+  CALORIE_GOAL_ERROR,
   DEFAULT_GOAL_SHARES,
   GOAL_CALORIE_STEP,
   GOAL_GRAM_STEP,
   KCAL_PER_GRAM,
+  MACRO_KEYS,
   MAX_GOAL_CALORIES,
   MAX_INPUT_GRAMS,
   STANDARD_DRINK_GRAMS,
@@ -12,11 +16,14 @@ import {
   addLogEntry,
   adjust,
   adjustedText,
+  amountFieldError,
   amountsText,
   barLabel,
+  builderEmptyText,
   calorieProgress,
   calories,
   coerceState,
+  connectionNoticeText,
   dayDataFor,
   dayTotalsFor,
   deletedFoodText,
@@ -26,6 +33,7 @@ import {
   formatGrams,
   formatLogTime,
   goalCalories,
+  goalFieldError,
   goalShares,
   goalText,
   goalsSavedText,
@@ -38,6 +46,7 @@ import {
   parseCalories,
   parseGrams,
   progressFor,
+  reconnectButtonText,
   remainderText,
   removedEntryText,
   removeLogEntry,
@@ -51,6 +60,7 @@ import {
   stepCommand,
   stepMacroGoal,
   sumLog,
+  type ConnectionState,
   type DayData,
   type DayTotals,
   type Goals,
@@ -1169,4 +1179,88 @@ describe("confirmation copy", () => {
     const d = day({ protein: 40, carbs: 55, fat: 12 });
     expect(removedEntryText("Chicken bowl", d)).toBe("Removed Chicken bowl. Today 488 kcal.");
   });
+});
+
+/*
+ * The connection notice is one strip over all four pages, so its four sentences are the
+ * whole vocabulary of the feature. They are pure functions here precisely so they can be
+ * checked in node: vitest has no DOM, and the strip itself lives in index.html.
+ */
+describe("connection notice copy", () => {
+  const STATES: ConnectionState[] = ["offline", "checking", "failed", "restored"];
+
+  it.each([
+    ["offline", "No connection. Entries still save on this phone."],
+    ["checking", "Checking for a connection…"],
+    ["failed", "Still no connection. Entries still save on this phone."],
+    ["restored", "Back online."],
+  ] as [ConnectionState, string][])("says exactly one line for %s", (state, text) => {
+    expect(connectionNoticeText(state)).toBe(text);
+  });
+
+  it("promises nothing is lost in both of the states that mean no connection", () => {
+    expect(connectionNoticeText("offline")).toContain("still save on this phone");
+    expect(connectionNoticeText("failed")).toContain("still save on this phone");
+  });
+
+  it("never tells the user to reload, because reconnecting needs no reload", () => {
+    expect(connectionNoticeText("restored")).not.toMatch(/reload|refresh/i);
+  });
+
+  it.each(STATES)("gives %s a trimmed sentence that ends in a full stop or ellipsis", (state) => {
+    const text = connectionNoticeText(state);
+    expect(text.length).toBeGreaterThan(0);
+    expect(text).toBe(text.trim());
+    expect(/[.…]$/.test(text)).toBe(true);
+  });
+
+  it.each(STATES)("keeps %s short enough for two lines in the strip", (state) => {
+    // The text column is about 193px at 375px once the fixed-width button is taken off,
+    // which is 28 characters a line at 0.85rem. Three lines would make the strip 82px.
+    expect(connectionNoticeText(state).length).toBeLessThanOrEqual(56);
+  });
+
+  it("labels the button by whether a check is running", () => {
+    expect(reconnectButtonText(false)).toBe("Reconnect");
+    expect(reconnectButtonText(true)).toBe("Checking…");
+  });
+
+  it("is pure: the same state gives the same sentence every time", () => {
+    expect(connectionNoticeText("offline")).toBe(connectionNoticeText("offline"));
+    expect(reconnectButtonText(true)).toBe(reconnectButtonText(true));
+  });
+});
+
+describe("rejected-field copy", () => {
+  it.each(AMOUNT_KEYS)("names the %s field the way its label names it", (key) => {
+    const text = amountFieldError(key);
+    expect(text.startsWith(AMOUNT_LABELS[key])).toBe(true);
+    expect(text).toBe(`${AMOUNT_LABELS[key]} must be grams between 0 and 2000.`);
+    // The raw state key is lowercase; the sentence must not start with it.
+    expect(text.startsWith(key)).toBe(false);
+  });
+
+  it.each(MACRO_KEYS)("names the %s goal field the same way", (key) => {
+    expect(goalFieldError(key)).toBe(`${AMOUNT_LABELS[key]} goal must be grams between 0 and 2000.`);
+  });
+
+  it("states the calorie goal's real bounds", () => {
+    expect(CALORIE_GOAL_ERROR).toBe("Calorie goal must be a whole number between 0 and 8000.");
+    expect(CALORIE_GOAL_ERROR).toContain(String(MAX_GOAL_CALORIES));
+  });
+});
+
+describe("meal builder empty state", () => {
+  it.each([
+    [0, "", "Save a few foods first, then group them here."],
+    [0, "egg", "Save a few foods first, then group them here."],
+    [3, "", "Save a few foods first, then group them here."],
+    [3, "egg", "No foods match."],
+    [3, "   ", "Save a few foods first, then group them here."],
+  ] as [number, string, string][])(
+    "with %i saved foods and query %j says the right thing",
+    (savedCount, query, expected) => {
+      expect(builderEmptyText(savedCount, query)).toBe(expected);
+    },
+  );
 });

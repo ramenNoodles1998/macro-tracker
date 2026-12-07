@@ -26,6 +26,16 @@
   </head>
   <body>
     <main>
+      <!-- One connection notice for all four pages: a child of main, outside every
+           section.page, so changing page cannot lose it and there is nothing to
+           duplicate. The status role is an implicit polite region, so it announces
+           without a literal live-region attribute, which the per-page region counts
+           in tests/markup.test.ts depend on. Ships hidden; only being offline shows it. -->
+      <div id="offline-notice" role="status" hidden>
+        <p id="offline-text">No connection. Entries still save on this phone.</p>
+        <button type="button" id="offline-retry">Reconnect</button>
+      </div>
+
       <!-- Four pages, one per hash route. Only #page-today ships visible, so a paint that
            lands before the module runs shows Today rather than a blank screen. -->
       <section id="page-today" class="page" aria-labelledby="today-heading">
@@ -72,10 +82,12 @@
             <p class="note" id="fat-note"></p>
           </div>
 
-          <!-- Alcohol counts toward kcal but has no goal, so it gets a number and no bar. -->
+          <!-- Alcohol counts toward kcal but has no goal, so it gets a number and no bar.
+               The copy is kept to one rendered line at 375px: a second line costs 20px of
+               a page that has none to spare. -->
           <p class="alcohol-line">
             Alcohol <strong><span id="alcohol-value">0</span> <span class="unit">g</span></strong>
-            · 7 kcal/g · counts toward kcal, not a goal
+            · 7 kcal/g · no goal
           </p>
         </div>
 
@@ -209,8 +221,8 @@
         </form>
         <p class="status" id="goals-status" aria-live="polite"></p>
         <p class="note" id="goals-hint">
-          Drag the bar to change the split; calories stay the same. Grams round, so totals
-          can land a few kcal from the number you typed. 0 is off.
+          Drag to split calories. Rounding can land totals
+          a few kcal from the number you typed. 0 is off.
         </p>
       </section>
     </main>

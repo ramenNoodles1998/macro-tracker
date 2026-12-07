@@ -1,0 +1,50 @@
+{
+  "stage": "ux-qa",
+  "round": 1,
+  "findings": [
+    {
+      "category": "accessibility",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 942,
+      "rule": "live-region-text-set-while-hidden",
+      "title": "Offline notice sets its text while the region is display:none, the pattern this repo already recorded as not announcing",
+      "evidence": "src/main.ts:942-943 writes the text first and unhides second:\n  942  paintConnection(\"offline\");\n  943  offlineNotice.hidden = false;\nBoth statements run in one task, and src/style.css:117-119 is `#offline-notice[hidden] { display: none }`, so the role=\"status\" region is outside the accessibility tree at the moment its content is written. The repo's own measured rule says this does not announce - src/style.css:281-283, written for the four per-page status lines: \"Collapsed to nothing while empty, but never display:none: a region a screen reader cannot see when the page opens is a region it will not announce when the text arrives.\" AGENTS.md carries the same bullet. The new notice uses exactly the ordering that rule forbids. The success path at src/main.ts:954-955 shows the author knew the ordering matters there, but the offline path was left inverted. I COULD NOT EXECUTE an AT test: there is no browser and no screen reader on this machine (node_modules/.bin holds only nanoid, rolldown, tsc, vite, vitest; no playwright, no @axe-core), so this is read from the code and the repo's own recorded measurement, not from VoiceOver. Visually the notice is unaffected.",
+      "suggested_fix": "Unhide first, then write the text one frame later, so the region is registered before the mutation: `offlineNotice.hidden = false; requestAnimationFrame(() => paintConnection(\"offline\"));`. Keep the initial markup text so a no-JS/first-paint offline load still reads correctly.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 954,
+      "rule": "restored-outcome-never-shown",
+      "title": "A successful Reconnect never shows its \"Back online.\" text, and the comment claiming otherwise is wrong",
+      "evidence": "src/main.ts:954-956 inside the promise continuation:\n  954  // Written while the region is still visible, so it is announced before it goes.\n  955  paintConnection(\"restored\");\n  956  offlineNotice.hidden = true;\nBoth statements are synchronous in the same task, so the browser's rendering steps never run between them: the string \"Back online.\" (src/macros.ts:446) is assigned and removed from the box tree before a single paint. The comment's claim is therefore false on both counts - nothing is painted and the a11y-tree mutation is coalesced with the node's removal. Net effect against acceptance criterion 6 (\"the outcome is reported as TEXT\"): the FAILURE outcome is reported as text (\"Still no connection. Entries still save on this phone.\", visible, in a live region that is already registered, so this half works), while the SUCCESS outcome is reported by nothing but the banner vanishing. `connectionNoticeText(\"restored\")` is unit-tested in tests/macros.test.ts but is unobservable in the shipped UI. Partial mitigation: focus moves to the page heading (src/main.ts:958), so a screen-reader user hears \"Today, heading\" and has to infer the probe succeeded. I COULD NOT EXECUTE this in a browser; it follows from the HTML spec's event-loop ordering (rendering happens after the task, not between two statements).",
+      "suggested_fix": "Either hold the restored line briefly before hiding (`paintConnection(\"restored\"); window.setTimeout(() => { offlineNotice.hidden = true; el(HEADING_OF[routeFrom(location.hash)]).focus(); }, 1500)`), or drop the \"restored\" state and its copy and move focus straight to the heading, so the tested string and the shipped behaviour agree.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 265,
+      "rule": "focus-after-delete-wrong-visible-row",
+      "title": "focusAfterDelete now indexes visible rows with a full-array index, so a delete during a search focuses the wrong row",
+      "evidence": "The fix at src/main.ts:265 narrows the query to visible rows:\n  const buttons = savedList.querySelectorAll(\":scope > li:not([hidden]) button.remove\");\nbut the index it is called with is still an index into the whole array - src/main.ts:232: `const row = state.saved.findIndex((s) => s.id === item.id);`. Reproduction, traced through the code: state.saved = [A,B,C,D,E] (rendered in array order by renderSaved, src/main.ts:'savedList.replaceChildren(...state.saved.map(savedRow))'); a query matching only C, D and E hides A and B. Delete C -> row = 2. renderSaved() runs first (line 235) and calls applySearch(), so visible rows are now D and E, buttons.length = 2. focusAfterDelete(2) -> Math.min(2, 1) = 1 -> buttons[1] = E's Delete button. The row that took C's place is D, at visible index 0. Focus lands one row too far. This is still strictly better than the base commit, where the symptom was real: at 318a1f6 the query was `\"button.remove\"` (all rows), so with a query matching only A, deleting A gave buttons = [B,C,D,E] all hidden, min(0,3) = 0, and .focus() on a display:none element no-ops and drops focus to <body>. That case is fixed (buttons is empty, so savedHeading.focus() runs). The residual defect never loses focus, it only misplaces it, which is why this is not a blocker. I COULD NOT EXECUTE this as a DOM test: vitest runs in node with no jsdom/happy-dom installed.",
+      "suggested_fix": "Compute the index among the rows the search is showing before the delete, e.g. pass `[...savedList.querySelectorAll(\":scope > li:not([hidden])\")].indexOf(li)` captured in the click handler, instead of `state.saved.findIndex`.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "src/macros.ts",
+      "line": 470,
+      "rule": "duplicate-no-match-copy",
+      "title": "\"No foods match.\" now exists twice: once in macros.ts and once still inlined in the DOM layer",
+      "evidence": "This round's fix 8 moved rejected-field sentences into src/macros.ts specifically so UI copy is not built in the DOM layer, but the new builderEmptyText at src/macros.ts:470 hard-codes a literal that src/main.ts:643 still builds inline for the sibling list: `savedEmpty.textContent = searching && state.saved.length > 0 ? \"No foods match.\" : \"Nothing saved yet.\";`. Two copies of the same user-facing sentence in two layers will drift. Nit only: both currently render identically, and src/main.ts:643 is an unchanged line, so the duplication is only newly introduced on the macros.ts side.",
+      "suggested_fix": "Give the foods list the same treatment in a follow-up: one exported helper in macros.ts that both the list and the builder call for their empty copy.",
+      "on_changed_lines": true
+    }
+  ]
+}

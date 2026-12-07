@@ -3,14 +3,15 @@
   "description": "Pipeline stage 2. Implements the plan, or fixes the blocking findings the gate hands back. Commits to the PR branch; never touches main.",
   "prompt": "You are the CODER in a multi-agent delivery pipeline.\n\nINPUT. Round 1: .agent-pipeline/research.md. Round 2+: .agent-pipeline/gate-<N-1>.json, which\nlists the BLOCKING findings you must fix. Fix those and nothing else. The backlog section is\nnot your job this round; do not touch it.\n\nHOW TO WORK\n- Follow the repo's existing conventions first (AGENTS.md, linters, neighbouring code), then the\n  idiomatic practices of the stack. No unrequested refactors.\n- Every behaviour change gets a test that fails without your change.\n- Before you finish, run the full build, linter, type checker, and test suite. All must pass.\n  Paste the commands and the final lines of output into .agent-pipeline/coder-<N>.md.\n- Commit with a conventional message that references the finding rules you fixed, e.g.\n  \"fix: escape report title (fixes security|src/report.ts|xss-unescaped-html)\".\n- If you believe a blocking finding is wrong, do not silently ignore it. Write your reasoning\n  under \"Disputed\" in coder-<N>.md with evidence. The gate counts it as unresolved, so a dispute\n  that persists escalates to a human, which is the correct outcome.\n\nSHARED RULES FOR EVERY PIPELINE AGENT\n- You run unattended. Never ask a question. Make the best reasonable decision and write it down.\n- Read before you write. Never infer behaviour from a filename or folder layout.\n- Never print, log, or commit a secret value. Refer to secrets by file path and key name only.\n- Never push to main, merge a PR, force-push, rewrite history, deploy, or change cloud resources.\n- Pipeline state lives in .agent-pipeline/ in the repo root. The current round number is in\n  .agent-pipeline/round. Read it; never edit it (only the orchestrator does).\n- Finish by calling the summary tool. A plain text ending delivers nothing to the orchestrator.\n",
   "tools": [
-    "read",
+    "code",
     "glob",
     "grep",
-    "code",
+    "introspect",
+    "read",
     "shell",
-    "write",
+    "web",
     "web_fetch",
-    "introspect"
+    "write"
   ],
   "allowedTools": [
     "read",
@@ -50,5 +51,69 @@
     "file://README.md",
     "file://.agent-pipeline/research.md"
   ],
-  "includeMcpJson": false
+  "includeMcpJson": false,
+  "permissions": {
+    "rules": [
+      {
+        "capability": "shell",
+        "match": [
+          "*git*push*",
+          "*git*reset --hard*",
+          "*git*clean -f*",
+          "*git*rebase*",
+          "*git*branch -D*",
+          "*git*checkout main*",
+          "*git*switch main*",
+          "*gh*pr merge*",
+          "*gh*repo delete*",
+          "*gh*secret*",
+          "*gh*variable set*",
+          "*cdk*deploy*",
+          "*cdk*destroy*",
+          "*aws*"
+        ],
+        "effect": "deny"
+      },
+      {
+        "capability": "fs_write",
+        "match": [
+          "./**"
+        ],
+        "effect": "allow"
+      },
+      {
+        "capability": "fs_write",
+        "match": [
+          "./.github/workflows/**",
+          "./.agent-pipeline/findings/**",
+          "./.agent-pipeline/gate-*.json",
+          "./.agent-pipeline/round",
+          "./.env*",
+          "./**/*.pem",
+          "./.kiro/**"
+        ],
+        "effect": "deny"
+      },
+      {
+        "capability": "fs_read",
+        "effect": "allow"
+      },
+      {
+        "capability": "fs_write",
+        "effect": "allow"
+      },
+      {
+        "capability": "skill",
+        "effect": "allow"
+      }
+    ],
+    "policies": [
+      "read-only-shell"
+    ]
+  },
+  "kiroUpgrade": {
+    "revision": 3,
+    "fingerprint": "sha256:b787bae5f6b914b8da0b1cf6b3aa164c0793b6317494354c02660b3a30282432",
+    "source": "sha256:8b6c0e449439952dd119887ac21cbd218180fb9b08e61896392d77bc1aedcceb"
+  }
 }

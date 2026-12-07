@@ -295,3 +295,94 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   food never breaks a meal. Adding a meal writes ONE log entry labelled with the meal name.
 - 2026-12-06 — Rows styled `display: grid` ignore the `hidden` attribute; search relies on
   `li[hidden] { display: none }` in style.css. Keep it when restyling lists.
+
+- 2026-12-07 — Baseline on `10-offline-notice-with-reconnect-plus-a-ui` (from 318a1f6), measured:
+  `npm test` is **404 tests in 6 files** (macros 185, markup 129, pwa 46, storage 25, meals 10,
+  split 9) and `npm run build` is clean.
+- 2026-12-07 — A connectivity probe must be a **HEAD** request, not a GET. `src/sw.js:61`
+  (`if (request.method !== "GET") return;`) is the first statement in the fetch handler, so a HEAD
+  returns before any `caches.open`/`cache.match` and the browser does default networking. A GET is
+  answered from the versioned cache first (`src/sw.js:74-86`), and `manifest.webmanifest` is
+  precached by `vite.config.ts:44`, so a GET probe resolves **from cache while offline** and reports
+  a false "online"; worse, a cache-busting GET that reaches the network lands in
+  `cache.put(request, copy)` at `src/sw.js:79-81`, one new entry per probe until the next cache
+  version. `scripts/check-sw.mjs:238` ("ignores non-GET") already pins the branch the HEAD relies
+  on, so no worker change is needed. Judge "is the network up?" by whether `fetch` **resolves**, not
+  by `response.ok`: 404 and 405 still prove the origin answered.
+- 2026-12-07 — `tests/markup.test.ts` pins three whole-file counts in `index.html`:
+  `aria-live=` 4 (line 304), `class="status"` 4 (309) and `role="alert"` 4 (311), plus exactly one
+  `aria-live="polite"` per `section.page` (303). So any new announced region outside the four pages
+  must use **`role="status"`** (implicit polite live region, adds to none of those counts) and must
+  not reuse `class="status"`. Same file bans `role="tab"`/`role="tablist"` anywhere, and the
+  `not.toContain`-matches-comments rule applies to all of them.
+- 2026-12-07 — Vertical budget recomputed from the current stylesheet at 375×667 (box-model
+  arithmetic; no browser on this machine). Content budget is 568 − 53 (tab bar) − 16 (`main`
+  padding-top) = **499px**. Measured: Today 515px and Goals 508px — both already **over** before any
+  change. The cheap wins are copy that wraps (the alcohol line is 54 chars at 0.85rem in a 343px
+  column = 2 lines = 19.7px; `#goals-hint` is 136 chars = 3 lines) and margins that duplicate a grid
+  `gap` (`.goal-slider { margin-bottom: 0.4rem }` and `.split { margin-bottom: 0.6rem }` are both
+  direct children of `#goals-form`, which already has `gap: 0.6rem` — 16px of pure waste).
+- 2026-12-07 — `.hint-btn` (src/style.css:492) sets `min-height: 1.75rem` = **28px**, under the 44px
+  floor. The `button` rule's `min-height: 2.75rem` is pinned by `tests/pwa.test.ts:107-111`, but that
+  test reads only the first `\nbutton {` rule, so any later class override is unguarded. When adding
+  a small button, re-assert its own rule.
+- 2026-12-07 — `applySearch()` in `src/main.ts:612-631` filters `#meal-builder` but discards the
+  count at line 627 and never touches `mealBuilderEmpty`, which `renderMealBuilder()` sets from
+  `state.saved.length` alone. With foods saved and a query matching none, the builder shows an empty
+  list and no message. Also `focusAfterDelete` (255-260) queries `button.remove` without
+  `:not([hidden])`, so a delete during an active search can call `.focus()` on a `display:none` row
+  and drop focus to `<body>`.
+- 2026-12-07 — `tests/pwa.test.ts`'s `rule(selector)` helper is `css.indexOf("\n" + selector + " {")`
+  sliced to the next `}`. Any CSS rule a test looks up must be written with the selector at column 0,
+  one space, and `{` on the same line. The suite also forbids `@keyframes` and `transition:`
+  anywhere in `src/style.css` (lines 265-268), so a "busy"/"checking" state has to be **text**, never
+  a spinner.
+
+- 2026-12-07 — The HEAD-probe design above is now implemented and verified end to end.
+  `src/main.ts` fetches `${import.meta.env.BASE_URL}manifest.webmanifest?probe=${Date.now()}` with
+  `method: "HEAD"`, `cache: "no-store"` and an `AbortController` timeout, and treats the promise
+  *resolving* as "the origin answered". Measured against `npx vite preview --bypass-lock`:
+  `curl -I '…/manifest.webmanifest?probe=123'` returns `200` with **0 body bytes**, so the probe is
+  one round trip with nothing to download. `npm run check:sw` still reports 19/19 and `src/sw.js` is
+  byte-identical to the base commit — no worker change was needed, as predicted.
+- 2026-12-07 — Adding a `role="status"` region also constrains the **comment above it**. The notice's
+  own comment cannot spell `role="status"`, because `count(html, 'role="status"') === 1` is what
+  proves there is exactly one such region, and a comment matches a whole-file count the same way it
+  matches a `not.toContain`. Describe it as "the status role" in prose instead. Same for the
+  `aria-live` / `class="status"` / `role="alert"` strings the counts above pin.
+- 2026-12-07 — Markup assertions that run `toContain` on the **raw** `index.html` are
+  whitespace-sensitive, so a pinned phrase must live on one source line. Rewrapping `#goals-hint`
+  so the line broke between "you" and "typed" kept the rendered text identical and still failed
+  `tests/markup.test.ts` ("warns that the calorie total can land a few kcal off the typed value"),
+  because the source then held `number you\n          typed`. When trimming copy that a test pins,
+  re-flow the lines *around* the pinned phrase, and strip tags plus collapse whitespace
+  (`.replace(/<[^>]*>/g, "").replace(/\s+/g, " ")`) in any new length-budget assertion.
+- 2026-12-07 — The stylesheet now has one shared focus ring
+  (`a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible`). It is
+  written as a multi-line selector list on purpose: `tests/pwa.test.ts`'s `rule()` helper matches
+  `"\n" + selector + " {"`, so a single-line `input:focus-visible, … {` rule would still not collide
+  with the `\ninput {` lookup, but keeping each selector on its own line makes that impossible to
+  break by reordering. Outlines paint outside the box, so the ring costs **0px** of the 499px budget.
+- 2026-12-07 — Vertical budget after this round, by the same box-model arithmetic: Today 495.5px and
+  Goals 472.4px (both now under 499px) from the alcohol-line trim (−19.7), the `#goals-hint` trim
+  (−19.7) and the two duplicated `margin-bottom`s (−16); Add rose to 337.4px when `.hint-btn` went
+  from 28px to 44px. The connection notice costs a flat **67px** when visible
+  (`1 + 5.6 + max(44, 2 lines of 0.85rem) + 5.6 + 1 + 9.6 margin`): the 7.5rem `min-width` on
+  `#offline-retry` holds its text column at ~193px, where the longest of the four sentences (54
+  chars) is 2 lines, so the row stays button-bound in every state. Offline, Today scrolls ~63px and
+  Goals ~40px. That is accepted: the notice is a transient state, and a fixed overlay would cover
+  either content or the tab bar.
+- 2026-12-07 — Baseline after round 1 on `10-offline-notice-with-reconnect-plus-a-ui`: `npm test` is
+  **461 tests in 6 files** (macros 214, markup 147, pwa 56, storage 25, meals 10, split 9),
+  `npm run build` clean, `npm run check:sw` 19/19 (cache `macros-v1-e0368fd7`).
+- 2026-12-07 — Offline notice, verified in a real browser (Playwright chromium-headless-shell
+  installed in `/tmp/pw`, outside the repo; not a dependency): writing "Back online." and setting
+  `hidden` in the same task means the words are never painted or announced, which is how the
+  first pipeline version shipped. `showRestored()` in `src/main.ts` now keeps the strip up for
+  `RESTORED_HOLD_MS` (2500) with the Reconnect button hidden, and `showConnection()` unhides the
+  `role="status"` region before writing its text one animation frame later. Measured with the
+  notice visible: it is 57 px tall plus 0.6 rem margin, so at 375×568 (Safari tab) Today scrolls
+  by 80 px and Goals by 39 px while offline; online, every page fits (Today 582 px, slightly over,
+  but 19 px better than before this change). To test the Reconnect success path while the
+  browser flag still says offline, fulfil the probe with `context.route("**/manifest.webmanifest?probe=*")`;
+  a capture `online` listener calling `stopImmediatePropagation` did not stop the app's listener.

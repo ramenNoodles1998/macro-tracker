@@ -308,3 +308,88 @@ describe("src/style.css: the Goals page inside an iPhone SE viewport", () => {
     expect(status).not.toContain("visibility: hidden");
   });
 });
+
+describe("src/style.css: the connection notice", () => {
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  /*
+   * There is no global [hidden] rule in this stylesheet, which is why the hidden list
+   * rows need one of their own. A display:grid strip without the companion rule would
+   * stay on screen for ever, including online.
+   */
+  it("lets the hidden attribute beat display: grid", () => {
+    expect(rule("#offline-notice")).toContain("display: grid");
+    expect(rule("#offline-notice[hidden]")).toContain("display: none");
+  });
+
+  it("separates itself from the page below without stacking margins", () => {
+    expect(rule("#offline-notice")).toContain("margin-bottom: 0.6rem");
+  });
+
+  it("drops the paragraph's default margins, which do not collapse inside a grid", () => {
+    expect(rule("#offline-text")).toContain("margin: 0");
+  });
+
+  it("leaves the Reconnect button on the 44px floor and stops the row reflowing", () => {
+    const retry = rule("#offline-retry");
+    expect(retry).toContain("white-space: nowrap");
+    // No min-height override, so the `button` rule's 2.75rem applies.
+    expect(retry).not.toContain("min-height");
+  });
+
+  it("shows no spinner: the checking state is a word", () => {
+    expect(css).not.toContain("@keyframes");
+    expect(css).not.toContain("transition:");
+  });
+});
+
+describe("src/style.css: tap targets and focus", () => {
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  it("gives the drink quick-fill the same 44px target as every other button", () => {
+    expect(rule(".hint-btn")).toContain("min-height: 2.75rem");
+    expect(rule(".hint-btn")).not.toContain("min-height: 1.75rem");
+  });
+
+  it("shows where keyboard focus landed on anything focusable, not just a heading", () => {
+    expect(css).toContain("a:focus-visible");
+    expect(css).toContain("button:focus-visible");
+    expect(css).toContain("input:focus-visible");
+    expect(css).toContain("summary:focus-visible");
+    // The earlier heading rule is still there.
+    expect(rule(".page-title:focus-visible")).toContain("outline:");
+  });
+
+  it("leaves the goals form's own gap to do the spacing", () => {
+    // Both are direct children of #goals-form, which is a grid with gap: 0.6rem, so a
+    // margin here was 16px of pure duplication on a page that was already over budget.
+    expect(rule(".goal-slider")).not.toContain("margin-bottom");
+    expect(rule(".split")).not.toContain("margin-bottom");
+  });
+});
+
+describe("index.html copy budgets at 375px", () => {
+  const text = (markup: string): string => markup.replace(/<[^>]*>/g, "").trim().replace(/\s+/g, " ");
+
+  it("keeps the alcohol line to one rendered line", () => {
+    const line = /<p class="alcohol-line">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "";
+    // About 50 characters fit on a 343px line at 0.85rem; a second line cost 20px.
+    expect(text(line).length).toBeLessThanOrEqual(40);
+    expect(text(line)).toContain("7 kcal/g");
+    expect(text(line)).toContain("no goal");
+  });
+
+  it("keeps the goals hint to two rendered lines without losing the disclosure", () => {
+    const hint = /<p class="note" id="goals-hint">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "";
+    expect(text(hint).length).toBeLessThanOrEqual(110);
+    expect(text(hint)).toContain("a few kcal from the number you typed");
+  });
+});

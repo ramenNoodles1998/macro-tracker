@@ -23,6 +23,11 @@ and a bookmark all work, and the installed app opens on Today.
 The numbers reset at local midnight. Previous days stay in localStorage, but nothing in the UI
 shows them.
 
+When the phone loses its connection, a notice appears above whichever page you are on: entries
+still save on this phone, and a **Reconnect** button re-checks the network on demand and says
+whether it came back. Nothing polls in the background, and the notice hides itself as soon as the
+connection returns.
+
 Data lives in the browser under versioned keys. The old `macro-tracker:entries:v1` log is migrated
 into `macro-tracker:state:v2` on first load and then left untouched as a backup.
 
