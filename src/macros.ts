@@ -100,11 +100,33 @@ export interface Goals {
   fat: number;
 }
 
+/** One food inside a meal: a copy of the food at the time the meal was made, times servings. */
+export interface MealPart {
+  name: string;
+  protein: number;
+  carbs: number;
+  fat: number;
+  alcohol: number;
+  servings: number;
+}
+
+/**
+ * A named group of foods added to today in one tap. Parts are copies, not references, so
+ * deleting a saved food never breaks a meal.
+ */
+export interface Meal {
+  id: string;
+  name: string;
+  parts: MealPart[];
+}
+
 export interface AppState {
   version: typeof STATE_VERSION;
   /** Keyed by local date, `yyyy-mm-dd`. Past days are kept; there is no history UI. */
   days: Record<string, DayData>;
   saved: SavedItem[];
+  /** Added in place to v3 (no key change), defaulting to [] when absent. */
+  meals: Meal[];
   goals: Goals;
 }
 
@@ -148,7 +170,7 @@ export function emptyGoals(): Goals {
 }
 
 export function emptyState(): AppState {
-  return { version: STATE_VERSION, days: {}, saved: [], goals: emptyGoals() };
+  return { version: STATE_VERSION, days: {}, saved: [], meals: [], goals: emptyGoals() };
 }
 
 /** Coerces anything into a safe, non-negative gram number. */
@@ -607,6 +629,26 @@ function sanitizeSaved(value: unknown, index: number): SavedItem | null {
   return { id, name, ...sanitizeDay(src) };
 }
 
+function sanitizeMeal(value: unknown, index: number): Meal | null {
+  if (typeof value !== "object" || value === null) return null;
+  const src = value as Record<string, unknown>;
+  const name = sanitizeName(src["name"]);
+  if (name === "") return null;
+  const id = typeof src["id"] === "string" && src["id"] !== "" ? src["id"] : `meal-${index}`;
+  const parts: MealPart[] = [];
+  if (Array.isArray(src["parts"])) {
+    for (const raw of src["parts"].slice(0, MAX_MEAL_PARTS)) {
+      if (typeof raw !== "object" || raw === null) continue;
+      const p = raw as Record<string, unknown>;
+      const partName = sanitizeName(p["name"]);
+      const servings = clampServings(p["servings"]);
+      if (partName === "" || servings === 0) continue;
+      parts.push({ name: partName, ...sanitizeDay(p), servings });
+    }
+  }
+  return parts.length > 0 ? { id, name, parts } : null;
+}
+
 function sanitizeLogEntry(value: unknown): LogEntry | null {
   if (typeof value !== "object" || value === null) return null;
   const src = value as Record<string, unknown>;
@@ -632,6 +674,14 @@ function coerceSavedAndGoals(src: Record<string, unknown>, state: AppState): voi
     saved.forEach((raw, i) => {
       const item = sanitizeSaved(raw, i);
       if (item) state.saved.push(item);
+    });
+  }
+
+  const meals = src["meals"];
+  if (Array.isArray(meals)) {
+    meals.forEach((raw, i) => {
+      const meal = sanitizeMeal(raw, i);
+      if (meal) state.meals.push(meal);
     });
   }
 
@@ -799,8 +849,78 @@ export function goalsFromSplit(kcal: number, h: SplitHandles): Goals {
   return splitCalories({ protein: pct.protein / 100, carbs: pct.carbs / 100, fat: pct.fat / 100 }, kcal);
 }
 
+
+/* ---------------------------------------------------------------------------
+ * Meals and search.
+ * ------------------------------------------------------------------------ */
+
+export const MAX_MEAL_PARTS = 30;
+export const MAX_SERVINGS = 20;
+
+/** Whole servings from 0 to MAX_SERVINGS; anything else is 0. */
+export function clampServings(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(MAX_SERVINGS, Math.round(n)));
+}
+
+/** What one tap on the meal adds: every part times its servings. */
+export function mealTotals(meal: Meal): DayTotals {
+  const t: DayTotals = { protein: 0, carbs: 0, fat: 0, alcohol: 0 };
+  for (const part of meal.parts) {
+    for (const key of AMOUNT_KEYS) t[key] += part[key] * part.servings;
+  }
+  for (const key of AMOUNT_KEYS) t[key] = round1(t[key]);
+  return t;
+}
+
+/** "Eggs ×2 · Toast" */
+export function mealSummary(meal: Meal): string {
+  return meal.parts.map((p) => (p.servings > 1 ? `${p.name} ×${p.servings}` : p.name)).join(" · ");
+}
+
 /**
- * The classic bodybuilding split: 40 % protein, 40 % carbs, 20 % fat of calories.
- * One preset on purpose; the bar covers every other split.
+ * Builds a meal from saved foods and how many servings of each. Foods with 0 servings are
+ * left out. Returns an error message instead when the meal would be empty or unnamed.
  */
-export const BODYBUILDING_SPLIT: SplitHandles = { a: 40, b: 80 };
+export function buildMeal(
+  id: string,
+  rawName: string,
+  saved: readonly SavedItem[],
+  servings: Readonly<Record<string, number>>,
+): Meal | string {
+  const name = sanitizeName(rawName);
+  if (name === "") return "Give the meal a name.";
+  const parts: MealPart[] = [];
+  for (const item of saved) {
+    const n = clampServings(servings[item.id] ?? 0);
+    if (n === 0) continue;
+    parts.push({ name: item.name, protein: item.protein, carbs: item.carbs, fat: item.fat, alcohol: item.alcohol, servings: n });
+  }
+  if (parts.length === 0) return "Pick at least one food for the meal.";
+  if (parts.length > MAX_MEAL_PARTS) return `A meal can hold up to ${MAX_MEAL_PARTS} foods.`;
+  return { id, name, parts };
+}
+
+/**
+ * Case- and accent-insensitive match on every word of the query, in any order, so
+ * "mcd sauce" finds "Sweet and sour sauce packet McDonald's". An empty query matches all.
+ */
+export function matchesSearch(text: string, query: string): boolean {
+  const fold = (v: string): string => v.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const hay = fold(text);
+  return fold(query)
+    .split(/\s+/)
+    .filter((w) => w !== "")
+    .every((w) => hay.includes(w));
+}
+
+/** Foods page: a meal was stored. */
+export function savedMealText(meal: Meal): string {
+  return `Saved meal ${meal.name}: ${calories(mealTotals(meal))} kcal.`;
+}
+
+/** Foods page: a meal was added to today. */
+export function addedMealText(meal: Meal, day: DayTotals): string {
+  return `Added ${meal.name}: ${amountsText(mealTotals(meal))}. Today ${calories(day)} kcal.`;
+}

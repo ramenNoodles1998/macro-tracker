@@ -43,7 +43,14 @@ const REQUIRED_IDS = [
   "split",
   "split-a",
   "split-b",
-  "split-bodybuilding",
+  "food-search",
+  "meal-list",
+  "meals-empty",
+  "meal-form",
+  "meal-builder",
+  "meal-builder-empty",
+  "meal-total",
+  "meal-error",
 ];
 
 describe("index.html element contract", () => {
@@ -309,7 +316,8 @@ describe("per-page confirmations", () => {
   it("keeps the status line separate from the error line, which stays assertive", () => {
     // 4 status elements: add-status, foods-status, goals-status, today-status
     expect(count(html, 'class="status"')).toBe(4);
-    expect(count(html, 'role="alert"')).toBe(3);
+    // adjust, saved-food, meal, and goals errors.
+    expect(count(html, 'role="alert"')).toBe(4);
     expect(html).not.toContain('class="status" role="alert"');
   });
 
