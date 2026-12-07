@@ -375,3 +375,14 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
 - 2026-12-07 — Baseline after round 1 on `10-offline-notice-with-reconnect-plus-a-ui`: `npm test` is
   **461 tests in 6 files** (macros 214, markup 147, pwa 56, storage 25, meals 10, split 9),
   `npm run build` clean, `npm run check:sw` 19/19 (cache `macros-v1-e0368fd7`).
+- 2026-12-07 — Offline notice, verified in a real browser (Playwright chromium-headless-shell
+  installed in `/tmp/pw`, outside the repo; not a dependency): writing "Back online." and setting
+  `hidden` in the same task means the words are never painted or announced, which is how the
+  first pipeline version shipped. `showRestored()` in `src/main.ts` now keeps the strip up for
+  `RESTORED_HOLD_MS` (2500) with the Reconnect button hidden, and `showConnection()` unhides the
+  `role="status"` region before writing its text one animation frame later. Measured with the
+  notice visible: it is 57 px tall plus 0.6 rem margin, so at 375×568 (Safari tab) Today scrolls
+  by 80 px and Goals by 39 px while offline; online, every page fits (Today 582 px, slightly over,
+  but 19 px better than before this change). To test the Reconnect success path while the
+  browser flag still says offline, fulfil the probe with `context.route("**/manifest.webmanifest?probe=*")`;
+  a capture `online` listener calling `stopImmediatePropagation` did not stop the app's listener.

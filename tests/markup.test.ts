@@ -459,6 +459,27 @@ describe("main.ts connection wiring", () => {
     expect(body).toContain("catch");
   });
 
+  it("keeps 'Back online.' on screen before hiding the strip", () => {
+    // Writing the text and hiding the region in one task means it is never painted or
+    // announced, which is what the first version of this feature did.
+    const at = mainSrc.indexOf("function showRestored(");
+    expect(at).toBeGreaterThan(-1);
+    const body = mainSrc.slice(at, mainSrc.indexOf("\n}", at));
+    expect(body).toContain('paintConnection("restored")');
+    expect(body).not.toContain("offlineNotice.hidden = true");
+    expect(body).toContain("setTimeout(hideConnection, RESTORED_HOLD_MS)");
+    const click = mainSrc.slice(mainSrc.indexOf('offlineRetry.addEventListener("click"'));
+    expect(click.slice(0, click.indexOf("});"))).toContain("showRestored()");
+  });
+
+  it("unhides the status region before writing its first words", () => {
+    const at = mainSrc.indexOf("function showConnection(");
+    expect(at).toBeGreaterThan(-1);
+    const body = mainSrc.slice(at, mainSrc.indexOf("\n}", at));
+    expect(body.indexOf("offlineNotice.hidden = false")).toBeLessThan(body.indexOf("requestAnimationFrame"));
+    expect(body).toContain("requestAnimationFrame(() => paintConnection(phase))");
+  });
+
   it("moves focus off the button it is about to hide", () => {
     const at = mainSrc.indexOf('offlineRetry.addEventListener("click"');
     expect(mainSrc.slice(at, mainSrc.indexOf("});", at))).toContain("HEADING_OF[routeFrom(location.hash)]).focus()");

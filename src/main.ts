@@ -885,6 +885,50 @@ function paintConnection(phase: ConnectionState): void {
   offlineRetry.textContent = reconnectButtonText(phase === "checking");
 }
 
+/** How long "Back online." stays up before the strip goes away. */
+const RESTORED_HOLD_MS = 2500;
+
+/** Pending hide after "Back online.", and a pending first paint after unhiding. */
+let hideTimer = 0;
+let paintFrame = 0;
+
+/**
+ * Shows the strip with one phase's words. When the strip was hidden it is unhidden
+ * first and the words are written a frame later: a status region that was display:none
+ * when its text changed is not announced, so the region has to exist before the text.
+ */
+function showConnection(phase: ConnectionState): void {
+  window.clearTimeout(hideTimer);
+  offlineRetry.hidden = false;
+  if (offlineNotice.hidden) {
+    offlineNotice.hidden = false;
+    window.cancelAnimationFrame(paintFrame);
+    paintFrame = window.requestAnimationFrame(() => paintConnection(phase));
+  } else {
+    paintConnection(phase);
+  }
+}
+
+function hideConnection(): void {
+  window.clearTimeout(hideTimer);
+  window.cancelAnimationFrame(paintFrame);
+  offlineNotice.hidden = true;
+  offlineRetry.hidden = false;
+}
+
+/**
+ * Says "Back online." in the still-visible strip, then hides it. Hiding in the same task
+ * as the write would mean the words are never painted or announced. The button goes
+ * first because there is nothing left to retry.
+ */
+function showRestored(): void {
+  window.cancelAnimationFrame(paintFrame);
+  paintConnection("restored");
+  offlineRetry.hidden = true;
+  window.clearTimeout(hideTimer);
+  hideTimer = window.setTimeout(hideConnection, RESTORED_HOLD_MS);
+}
+
 /**
  * Asks the origin whether it is reachable.
  *
@@ -930,17 +974,20 @@ async function askWorkerForUpdate(): Promise<void> {
 }
 
 /**
- * Shows or hides the strip from the browser's own flag. `navigator.onLine` is trusted
- * only for a `false`: a `true` means "an interface is up", not "the origin answers",
- * which is what the button's probe is for.
+ * Shows or hides the strip from the browser's own flag. A `false` is reliable and shows
+ * the strip. A `true` only means "an interface is up", not "the origin answers", but it
+ * is still enough to take the strip down: the app needs no network to work, and the
+ * button's probe is there for the case where the flag lags behind reality.
  */
 function syncConnection(): void {
   if (probing) return;
-  if (navigator.onLine) {
-    offlineNotice.hidden = true;
-  } else {
-    paintConnection("offline");
-    offlineNotice.hidden = false;
+  if (!navigator.onLine) {
+    showConnection("offline");
+  } else if (!offlineNotice.hidden && !offlineRetry.hidden) {
+    // The strip was up and the browser says an interface is back: confirm it in words
+    // rather than letting the notice silently vanish. A strip that was never shown
+    // stays hidden.
+    showRestored();
   }
 }
 
@@ -951,11 +998,9 @@ offlineRetry.addEventListener("click", () => {
   void originAnswers().then((up) => {
     probing = false;
     if (up) {
-      // Written while the region is still visible, so it is announced before it goes.
-      paintConnection("restored");
-      offlineNotice.hidden = true;
-      // The button that had focus is being hidden; without this, focus falls to <body>.
+      // The button that had focus is about to be hidden; without this, focus falls to <body>.
       el(HEADING_OF[routeFrom(location.hash)]).focus();
+      showRestored();
       void askWorkerForUpdate();
     } else {
       paintConnection("failed");
