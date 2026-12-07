@@ -204,3 +204,63 @@ describe("src/main.ts service worker registration", () => {
     expect(mainSrc).toContain(".catch(");
   });
 });
+
+describe("src/style.css: bottom tab bar", () => {
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  it("pins the bar to the bottom and clears the home indicator", () => {
+    const tabbar = rule("#tabbar");
+    expect(tabbar).toContain("position: fixed");
+    expect(tabbar).toContain("inset: auto 0 0 0");
+    expect(tabbar).toContain("padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px))");
+  });
+
+  it("keeps every tab at a 44px tap target", () => {
+    expect(rule(".tab")).toContain("min-height: 44px");
+  });
+
+  it("lets page content clear the fixed bar", () => {
+    const main = rule("main");
+    expect(main).toContain("padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px)");
+  });
+
+  it("hides an inactive page outright", () => {
+    expect(rule(".page[hidden]")).toContain("display: none");
+  });
+
+  it("shows where focus landed after a route change", () => {
+    expect(rule(".page-title:focus-visible")).toContain("outline:");
+  });
+});
+
+describe("src/style.css: goal bars", () => {
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  it("signals over-goal with a pattern as well as a colour", () => {
+    const over = rule(".bar.over .bar-fill");
+    expect(over).toContain("var(--over)");
+    expect(over).toContain("repeating-linear-gradient");
+  });
+
+  it("marks an unset goal with a dashed track rather than a colour", () => {
+    expect(rule('.bar[data-goal="unset"]')).toContain("border-style: dashed");
+  });
+
+  it("starts the fill empty and clips it to the track", () => {
+    expect(rule(".bar-fill")).toContain("width: 0%");
+    expect(rule(".bar")).toContain("overflow: hidden");
+  });
+
+  it("animates nothing", () => {
+    expect(css).not.toContain("@keyframes");
+    expect(css).not.toContain("transition:");
+  });
+});

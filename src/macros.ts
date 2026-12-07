@@ -1,8 +1,10 @@
 /**
  * Pure logic for the macro counter. No DOM, no storage access.
  *
- * Product principle: extremely simple. One screen, four running numbers
- * (protein, carbs, fat, alcohol), three goals, a list of saved items. Nothing else.
+ * Product principle: extremely simple, split into a few short pages — Today, Add,
+ * Foods, Goals — so each one fits a phone screen. Four running numbers (protein,
+ * carbs, fat, alcohol), goals for the three macros, a list of saved foods.
+ * Calories are always derived from grams, never entered directly.
  */
 
 /** Atwater factors, kcal per gram. Alcohol counts toward kcal but is not a macro goal. */
@@ -19,6 +21,19 @@ export const MAX_STORED_GRAMS = 100_000;
 
 export const STATE_VERSION = 2;
 
+/**
+ * Ceiling on the calorie goal. 8000 / 4 === MAX_INPUT_GRAMS, so even a 100 %-protein
+ * or 100 %-carb split lands at exactly the per-field gram ceiling: the two clamps can
+ * never fight each other.
+ */
+export const MAX_GOAL_CALORIES = 8000;
+
+/** One tap on a macro-goal +/- button. */
+export const GOAL_GRAM_STEP = 5;
+
+/** One tap on the calorie-goal +/- button. */
+export const GOAL_CALORIE_STEP = 50;
+
 /** The three tracked macros. Alcohol is deliberately not one of them. */
 export type MacroKey = "protein" | "carbs" | "fat";
 
@@ -27,6 +42,19 @@ export type AmountKey = MacroKey | "alcohol";
 
 export const MACRO_KEYS: readonly MacroKey[] = ["protein", "carbs", "fat"];
 export const AMOUNT_KEYS: readonly AmountKey[] = ["protein", "carbs", "fat", "alcohol"];
+
+/** Relative weights, one per macro. They need not sum to 1; splitCalories normalises. */
+export type MacroShares = Record<MacroKey, number>;
+
+/**
+ * Share of the calorie goal each macro takes when no macro goal is set yet:
+ * 30 % protein, 40 % carbs, 30 % fat.
+ */
+export const DEFAULT_GOAL_SHARES: Readonly<MacroShares> = Object.freeze({
+  protein: 0.3,
+  carbs: 0.4,
+  fat: 0.3,
+});
 
 /** Running totals for a single local day, in grams. */
 export interface DayTotals {
@@ -213,18 +241,162 @@ export function formatGrams(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
-/** The "consumed / goal" line for a macro. */
-export function goalText(p: Progress): string {
-  if (!p.hasGoal) return `${formatGrams(p.consumed)} g · no goal set`;
-  return `${formatGrams(p.consumed)} / ${formatGrams(p.goal)} g`;
+/** The "consumed / goal" line for a macro or for calories. */
+export function goalText(p: Progress, unit = "g"): string {
+  if (!p.hasGoal) return `${formatGrams(p.consumed)} ${unit} · no goal set`;
+  return `${formatGrams(p.consumed)} / ${formatGrams(p.goal)} ${unit}`;
 }
 
-/** The remaining-or-over line for a macro. */
-export function remainderText(p: Progress): string {
+/** The remaining-or-over line for a macro or for calories. */
+export function remainderText(p: Progress, unit = "g"): string {
   if (!p.hasGoal) return "";
-  if (p.over > 0) return `${formatGrams(p.over)} g over`;
+  if (p.over > 0) return `${formatGrams(p.over)} ${unit} over`;
   if (p.remaining === 0) return "goal met";
-  return `${formatGrams(p.remaining)} g left`;
+  return `${formatGrams(p.remaining)} ${unit} left`;
+}
+
+/**
+ * The text equivalent of one bar, e.g. "Protein 120 of 160 g, 40 g left". The bar is a
+ * `role="img"` element carrying this as its accessible name, so a screen reader hears
+ * the numbers rather than a bare percentage.
+ */
+export function barLabel(name: string, p: Progress, unit = "g"): string {
+  if (!p.hasGoal) return `${name} ${formatGrams(p.consumed)} ${unit}, no goal set`;
+  const head = `${name} ${formatGrams(p.consumed)} of ${formatGrams(p.goal)} ${unit}`;
+  if (p.over > 0) return `${head}, ${formatGrams(p.over)} ${unit} over`;
+  if (p.remaining === 0) return `${head}, goal met`;
+  return `${head}, ${formatGrams(p.remaining)} ${unit} left`;
+}
+
+/* ---------------------------------------------------------------------------
+ * Linked goals.
+ *
+ * Four goal numbers are shown — calories, protein, carbs, fat — but only the three
+ * macro grams are stored. The calorie goal is ALWAYS 4p + 4c + 9f, so the numbers
+ * cannot drift apart and there is no second source of truth to migrate.
+ * Alcohol is never part of a goal, though it still adds 7 kcal/g to the day.
+ * ------------------------------------------------------------------------ */
+
+/** kcal implied by the three macro goals. Never stored, always derived. */
+export function goalCalories(goals: Goals): number {
+  const exact =
+    sanitizeGrams(goals.protein) * KCAL_PER_GRAM.protein +
+    sanitizeGrams(goals.carbs) * KCAL_PER_GRAM.carbs +
+    sanitizeGrams(goals.fat) * KCAL_PER_GRAM.fat;
+  return Math.round(exact);
+}
+
+/**
+ * Goal grams are whole numbers, floored at 0 and capped at MAX_INPUT_GRAMS. Whole grams
+ * make `4p + 4c + 9f` an integer, which is what lets all four displayed numbers agree
+ * exactly. A legacy one-decimal goal is normalised the first time a goal is edited.
+ */
+export function normalizeGoals(goals: Goals): Goals {
+  const whole = (value: number): number => {
+    const n = Number.isFinite(value) ? value : 0;
+    return Math.round(Math.max(0, Math.min(n, MAX_INPUT_GRAMS)));
+  };
+  return { protein: whole(goals.protein), carbs: whole(goals.carbs), fat: whole(goals.fat) };
+}
+
+/**
+ * Each macro's share of the current goal calories. Falls back to DEFAULT_GOAL_SHARES
+ * when the three goals imply 0 kcal, which is how an all-zero state gets 30/40/30.
+ */
+export function goalShares(goals: Goals): MacroShares {
+  const kp = sanitizeGrams(goals.protein) * KCAL_PER_GRAM.protein;
+  const kc = sanitizeGrams(goals.carbs) * KCAL_PER_GRAM.carbs;
+  const kf = sanitizeGrams(goals.fat) * KCAL_PER_GRAM.fat;
+  const total = kp + kc + kf;
+  if (total <= 0) return { ...DEFAULT_GOAL_SHARES };
+  return { protein: kp / total, carbs: kc / total, fat: kf / total };
+}
+
+/** A weight that is negative, NaN or absent contributes nothing. This is the 0-floor. */
+function safeShare(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * Allocates `target` kcal across the three macros in proportion to `shares` and returns
+ * whole grams. Total for any input, including negative, NaN or all-zero shares.
+ *
+ * Normalising over the surviving (non-zero) weights *is* the proportional spill-over the
+ * product asks for: whatever a clamped macro cannot take is divided among the others in
+ * proportion to their own shares, and nothing is lost. One pass is enough, because after
+ * the clamp every weight is >= 0 and the target is >= 0, so no allocation can be negative.
+ *
+ * The caller must display `goalCalories(result)`, not `target`: rounding each macro to a
+ * whole gram can move the total by a few kcal, and four numbers that agree with each
+ * other matter more than matching the keystroke exactly.
+ */
+export function splitCalories(shares: MacroShares, target: number): Goals {
+  const total = Math.round(
+    Math.max(0, Math.min(Number.isFinite(target) ? target : 0, MAX_GOAL_CALORIES)),
+  );
+  // A calorie goal of 0 means "no goals at all"; no macro keeps a leftover gram.
+  if (total === 0) return emptyGoals();
+
+  let weights: MacroShares = {
+    protein: safeShare(shares.protein),
+    carbs: safeShare(shares.carbs),
+    fat: safeShare(shares.fat),
+  };
+  let sum = weights.protein + weights.carbs + weights.fat;
+  if (sum === 0) {
+    // Every macro clamped away. Fall back to the default ratio rather than returning zeros.
+    weights = { ...DEFAULT_GOAL_SHARES };
+    sum = 1;
+  }
+
+  const grams = (weight: number, kcalPerGram: number): number =>
+    Math.max(0, Math.min(MAX_INPUT_GRAMS, Math.round((total * (weight / sum)) / kcalPerGram)));
+
+  return {
+    protein: grams(weights.protein, KCAL_PER_GRAM.protein),
+    carbs: grams(weights.carbs, KCAL_PER_GRAM.carbs),
+    fat: grams(weights.fat, KCAL_PER_GRAM.fat),
+  };
+}
+
+/** Sets one macro goal in grams. The calorie goal follows from the result. */
+export function setMacroGoal(goals: Goals, key: MacroKey, grams: number): Goals {
+  return normalizeGoals({ ...goals, [key]: grams });
+}
+
+/** Sets the calorie goal, re-deriving all three macro goals and preserving their ratio. */
+export function setCalorieGoal(goals: Goals, target: number): Goals {
+  return splitCalories(goalShares(goals), target);
+}
+
+/** One +/- tap on a macro goal: +/- GOAL_GRAM_STEP grams, no snapping to a multiple. */
+export function stepMacroGoal(goals: Goals, key: MacroKey, sign: 1 | -1): Goals {
+  const current = Math.round(sanitizeGrams(goals[key]));
+  return setMacroGoal(goals, key, current + sign * GOAL_GRAM_STEP);
+}
+
+/** One +/- tap on the calorie goal: +/- GOAL_CALORIE_STEP kcal of the derived total. */
+export function stepCalorieGoal(goals: Goals, sign: 1 | -1): Goals {
+  return setCalorieGoal(goals, goalCalories(goals) + sign * GOAL_CALORIE_STEP);
+}
+
+/**
+ * Parses a whole-kcal value typed into the calorie-goal field. Unlike stepCommand, an
+ * explicit "0" is accepted: it legitimately clears every goal.
+ */
+export function parseCalories(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n > MAX_GOAL_CALORIES) return null;
+  return Math.round(n);
+}
+
+/**
+ * Today's calories against the derived calorie goal. Today's kcal include alcohol, so a
+ * drink can push the calorie bar over a goal the macro bars are still under — intended.
+ */
+export function calorieProgress(day: DayTotals, goals: Goals): Progress {
+  return progressFor(calories(day), goalCalories(goals));
 }
 
 function sanitizeDay(value: unknown): DayTotals {

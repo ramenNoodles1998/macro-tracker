@@ -1,27 +1,48 @@
 import {
+  DEFAULT_GOAL_SHARES,
+  GOAL_CALORIE_STEP,
+  GOAL_GRAM_STEP,
   KCAL_PER_GRAM,
+  MAX_GOAL_CALORIES,
+  MAX_INPUT_GRAMS,
   STANDARD_DRINK_GRAMS,
   addItem,
   adjust,
+  barLabel,
+  calorieProgress,
   calories,
   coerceState,
   dayFor,
   emptyDay,
   emptyState,
   formatGrams,
+  goalCalories,
+  goalShares,
   goalText,
   localDay,
   macroProgress,
   migrateV1,
+  normalizeGoals,
+  parseCalories,
   parseGrams,
   progressFor,
   remainderText,
+  setCalorieGoal,
   setDay,
+  setMacroGoal,
+  splitCalories,
+  stepCalorieGoal,
   stepCommand,
+  stepMacroGoal,
   type DayTotals,
+  type Goals,
+  type MacroShares,
 } from "../src/macros";
 
 const day = (o: Partial<DayTotals> = {}): DayTotals => ({ ...emptyDay(), ...o });
+
+/** Goals shorthand: g(150, 200, 67) reads as protein / carbs / fat. */
+const g = (protein: number, carbs: number, fat: number): Goals => ({ protein, carbs, fat });
 
 describe("calories", () => {
   it("uses 4/4/9 for the macros", () => {
@@ -325,5 +346,342 @@ describe("coerceState", () => {
     expect(Object.keys(state.days)).toEqual(["2026-12-06"]);
     expect(state.saved).toEqual([{ id: "b", name: "Rice", protein: 0, carbs: 45, fat: 0, alcohol: 0 }]);
     expect(state.goals).toEqual({ protein: 0, carbs: 0, fat: 60 });
+  });
+});
+
+/* ---------------------------------------------------------------------------
+ * Linked goals. The worked examples E1-E9 from the plan are reproduced verbatim:
+ * every expectation below was computed from the algorithm by hand first.
+ * ------------------------------------------------------------------------ */
+
+describe("goal constants", () => {
+  it("defaults to a 30/40/30 split that sums to 1", () => {
+    expect(DEFAULT_GOAL_SHARES).toEqual({ protein: 0.3, carbs: 0.4, fat: 0.3 });
+    const sum = DEFAULT_GOAL_SHARES.protein + DEFAULT_GOAL_SHARES.carbs + DEFAULT_GOAL_SHARES.fat;
+    expect(sum).toBeCloseTo(1, 10);
+  });
+
+  it("caps calories where the gram cap would bite, so the two clamps never fight", () => {
+    expect(MAX_GOAL_CALORIES / KCAL_PER_GRAM.carbs).toBe(MAX_INPUT_GRAMS);
+  });
+
+  it("steps by 5 g and 50 kcal", () => {
+    expect(GOAL_GRAM_STEP).toBe(5);
+    expect(GOAL_CALORIE_STEP).toBe(50);
+  });
+});
+
+describe("goalCalories", () => {
+  it("is always 4p + 4c + 9f", () => {
+    expect(goalCalories(g(150, 200, 67))).toBe(2003);
+  });
+
+  it("is 0 when nothing is set", () => {
+    expect(goalCalories(g(0, 0, 0))).toBe(0);
+  });
+
+  it("treats a negative or non-finite stored goal as 0", () => {
+    expect(goalCalories(g(-5, 200, 0))).toBe(800);
+    expect(goalCalories(g(Number.NaN, 0, 0))).toBe(0);
+  });
+
+  it("never counts alcohol: a day full of it does not move the goal", () => {
+    const goals = g(0, 0, 0);
+    expect(goalCalories(goals)).toBe(0);
+    expect(calories(day({ alcohol: 100 }))).toBe(700);
+  });
+});
+
+describe("normalizeGoals", () => {
+  it("rounds to whole grams so 4p + 4c + 9f is always an integer", () => {
+    expect(normalizeGoals(g(150.4, 200.5, 66.6))).toEqual(g(150, 201, 67));
+    expect(Number.isInteger(goalCalories(normalizeGoals(g(150.4, 200.5, 66.6))))).toBe(true);
+  });
+
+  it("floors at 0 and caps at the per-field gram ceiling", () => {
+    expect(normalizeGoals(g(-40, 5000, Number.NaN))).toEqual(g(0, MAX_INPUT_GRAMS, 0));
+  });
+});
+
+describe("goalShares", () => {
+  it("splits by each macro's share of goal calories", () => {
+    const shares = goalShares(g(150, 200, 67));
+    expect(shares.protein).toBeCloseTo(600 / 2003, 6);
+    expect(shares.carbs).toBeCloseTo(800 / 2003, 6);
+    expect(shares.fat).toBeCloseTo(603 / 2003, 6);
+    expect(shares.protein + shares.carbs + shares.fat).toBeCloseTo(1, 10);
+  });
+
+  it("falls back to the default ratio when the goals imply no calories", () => {
+    expect(goalShares(g(0, 0, 0))).toEqual({ protein: 0.3, carbs: 0.4, fat: 0.3 });
+  });
+
+  it("gives a macro at 0 a share of 0", () => {
+    const shares = goalShares(g(0, 200, 60));
+    expect(shares.protein).toBe(0);
+    expect(shares.carbs).toBeCloseTo(0.5970149, 6);
+    expect(shares.fat).toBeCloseTo(0.4029851, 6);
+  });
+});
+
+describe("splitCalories", () => {
+  it("E1: 2000 kcal on the default ratio is 150 / 200 / 67", () => {
+    expect(splitCalories(DEFAULT_GOAL_SHARES, 2000)).toEqual(g(150, 200, 67));
+  });
+
+  it("E5: a negative share clamps to 0 and the others absorb it", () => {
+    expect(splitCalories({ protein: -0.5, carbs: 0.3, fat: 0.2 }, 1000)).toEqual(g(0, 150, 44));
+    expect(goalCalories(splitCalories({ protein: -0.5, carbs: 0.3, fat: 0.2 }, 1000))).toBe(996);
+  });
+
+  it("E6: every share clamped away falls back to 30/40/30", () => {
+    const want = g(135, 180, 60);
+    expect(splitCalories({ protein: 0, carbs: 0, fat: 0 }, 1800)).toEqual(want);
+    expect(splitCalories({ protein: -1, carbs: -1, fat: -1 }, 1800)).toEqual(want);
+    expect(
+      splitCalories({ protein: Number.NaN, carbs: Number.NaN, fat: Number.NaN }, 1800),
+    ).toEqual(want);
+    expect(goalCalories(want)).toBe(1800);
+  });
+
+  it("a target of 0 clears every macro, leaving no leftover gram", () => {
+    expect(splitCalories(goalShares(g(150, 200, 67)), 0)).toEqual(g(0, 0, 0));
+  });
+
+  it.each([-500, Number.NaN, Number.POSITIVE_INFINITY])("clamps a target of %s to 0", (target) => {
+    expect(splitCalories(DEFAULT_GOAL_SHARES, target)).toEqual(g(0, 0, 0));
+  });
+
+  it("treats an absurd target as the cap and never exceeds the gram ceiling", () => {
+    const capped = splitCalories(DEFAULT_GOAL_SHARES, 99_999);
+    expect(capped).toEqual(splitCalories(DEFAULT_GOAL_SHARES, MAX_GOAL_CALORIES));
+    for (const value of [capped.protein, capped.carbs, capped.fat]) {
+      expect(value).toBeLessThanOrEqual(MAX_INPUT_GRAMS);
+    }
+  });
+
+  it("normalises shares that do not sum to 1", () => {
+    expect(splitCalories({ protein: 3, carbs: 4, fat: 3 }, 2000)).toEqual(
+      splitCalories(DEFAULT_GOAL_SHARES, 2000),
+    );
+  });
+
+  it("does not mutate the shares it is given", () => {
+    const shares: MacroShares = { protein: 0.3, carbs: 0.4, fat: 0.3 };
+    splitCalories(shares, 2000);
+    expect(shares).toEqual({ protein: 0.3, carbs: 0.4, fat: 0.3 });
+  });
+});
+
+describe("setCalorieGoal", () => {
+  it("E1: from all zeros it uses the default ratio and reports the rounded total", () => {
+    const next = setCalorieGoal(g(0, 0, 0), 2000);
+    expect(next).toEqual(g(150, 200, 67));
+    // Typed 2000, shown 2003: whole-gram rounding, and the four numbers agree with each other.
+    expect(goalCalories(next)).toBe(2003);
+  });
+
+  it("E2: raising the target preserves the macro ratio", () => {
+    const next = setCalorieGoal(g(150, 200, 67), 2500);
+    expect(next).toEqual(g(187, 250, 84));
+    expect(goalCalories(next)).toBe(2504);
+    // The ratio is preserved to within whole-gram rounding: 748/2504 = 29.87 % against
+    // the old 600/2003 = 29.96 %.
+    expect(Math.abs((next.protein * 4) / goalCalories(next) - 600 / 2003)).toBeLessThan(0.002);
+  });
+
+  it("E3: lowering the target can land exactly on it", () => {
+    const next = setCalorieGoal(g(187, 250, 84), 1200);
+    expect(next).toEqual(g(90, 120, 40));
+    expect(goalCalories(next)).toBe(1200);
+  });
+
+  it("E4: a macro already at 0 stays at 0 and the others take the whole target", () => {
+    const next = setCalorieGoal(g(0, 200, 60), 2000);
+    expect(next).toEqual(g(0, 299, 90));
+    expect(goalCalories(next)).toBe(2006);
+  });
+
+  it("E9: a target of 0 turns every goal off", () => {
+    expect(setCalorieGoal(g(150, 200, 67), 0)).toEqual(g(0, 0, 0));
+    expect(goalCalories(setCalorieGoal(g(150, 200, 67), 0))).toBe(0);
+  });
+
+  it.each([0, 1, 7, 50, 999, 2000, 2003, 8000])(
+    "holds the invariants at a target of %i kcal",
+    (target) => {
+      for (const start of [g(0, 0, 0), g(150, 200, 67), g(0, 200, 60), g(1, 1, 1)]) {
+        const next = setCalorieGoal(start, target);
+        for (const value of [next.protein, next.carbs, next.fat]) {
+          expect(value).toBeGreaterThanOrEqual(0);
+          expect(Number.isInteger(value)).toBe(true);
+        }
+        // Three half-gram roundings are worth 8.5 kcal, so 11 is a safe bound.
+        expect(Math.abs(goalCalories(next) - target)).toBeLessThanOrEqual(11);
+      }
+    },
+  );
+
+  it("does not mutate the goals it is given", () => {
+    const start = g(150, 200, 67);
+    setCalorieGoal(start, 2500);
+    expect(start).toEqual(g(150, 200, 67));
+  });
+});
+
+describe("setMacroGoal", () => {
+  it("rounds the new value to whole grams", () => {
+    expect(setMacroGoal(g(0, 0, 0), "protein", 150.6).protein).toBe(151);
+  });
+
+  it("clamps at 0 and leaves the other macros alone", () => {
+    expect(setMacroGoal(g(150, 200, 67), "protein", -40)).toEqual(g(0, 200, 67));
+  });
+
+  it("clamps at the per-field gram ceiling", () => {
+    expect(setMacroGoal(g(150, 200, 67), "carbs", 5000).carbs).toBe(MAX_INPUT_GRAMS);
+  });
+
+  it("normalises the untouched macros too, so a legacy fractional goal is cleaned up", () => {
+    expect(setMacroGoal(g(150.4, 200.5, 67), "fat", 70)).toEqual(g(150, 201, 70));
+  });
+
+  it("recomputes the calorie goal from the result", () => {
+    expect(goalCalories(setMacroGoal(g(150, 200, 67), "protein", 187))).toBe(2151);
+  });
+
+  it("E9: setting one macro to 0 leaves the others and their calories", () => {
+    const next = setMacroGoal(g(150, 200, 67), "carbs", 0);
+    expect(next).toEqual(g(150, 0, 67));
+    expect(goalCalories(next)).toBe(1203);
+  });
+
+  it("does not mutate the goals it is given", () => {
+    const start = g(150, 200, 67);
+    setMacroGoal(start, "protein", 10);
+    expect(start).toEqual(g(150, 200, 67));
+  });
+});
+
+describe("stepMacroGoal", () => {
+  it("E8: a step never goes below 0 and never spills onto the others", () => {
+    const next = stepMacroGoal(g(3, 200, 60), "protein", -1);
+    expect(next).toEqual(g(0, 200, 60));
+    expect(goalCalories(next)).toBe(1340);
+  });
+
+  it("adds exactly 5 g", () => {
+    expect(stepMacroGoal(g(150, 200, 67), "carbs", 1).carbs).toBe(205);
+  });
+
+  it("does not snap to a multiple of 5", () => {
+    expect(stepMacroGoal(g(152, 0, 0), "protein", 1).protein).toBe(157);
+  });
+});
+
+describe("stepCalorieGoal", () => {
+  it("E7: a +50 tap can deliver +54 once the grams are rounded", () => {
+    const next = stepCalorieGoal(g(150, 200, 67), 1);
+    expect(next).toEqual(g(154, 205, 69));
+    expect(goalCalories(next)).toBe(2057);
+  });
+
+  it("cannot be stepped below zero", () => {
+    expect(stepCalorieGoal(g(0, 0, 0), -1)).toEqual(g(0, 0, 0));
+  });
+
+  it("steps up from nothing using the default ratio", () => {
+    const next = stepCalorieGoal(g(0, 0, 0), 1);
+    expect(next).toEqual(g(4, 5, 2));
+    expect(goalCalories(next)).toBe(54);
+  });
+});
+
+describe("parseCalories", () => {
+  it.each([
+    ["", null],
+    ["   ", null],
+    ["-1", null],
+    ["abc", null],
+    ["8001", null],
+    ["0", 0],
+    ["2000", 2000],
+    ["2000.6", 2001],
+    ["8000", 8000],
+  ])("%s -> %s", (raw, want) => expect(parseCalories(raw)).toBe(want));
+});
+
+describe("calorieProgress", () => {
+  it("measures today's kcal against the derived goal", () => {
+    const p = calorieProgress(day({ protein: 112, carbs: 180, fat: 61 }), g(150, 200, 55));
+    expect(p).toEqual({
+      consumed: 1717,
+      goal: 1895,
+      hasGoal: true,
+      remaining: 178,
+      over: 0,
+      percent: 91,
+    });
+  });
+
+  it("counts alcohol in what was consumed, though never in the goal", () => {
+    expect(calorieProgress(day({ alcohol: 100 }), g(150, 200, 55)).consumed).toBe(700);
+  });
+
+  it("reports no goal when all three macro goals are 0", () => {
+    const p = calorieProgress(day({ protein: 50 }), g(0, 0, 0));
+    expect(p.hasGoal).toBe(false);
+    expect(p.remaining).toBe(0);
+    expect(p.over).toBe(0);
+    expect(p.percent).toBe(0);
+  });
+
+  it("caps the bar at 100 % while still reporting the whole overage", () => {
+    const p = calorieProgress(day({ protein: 300, carbs: 300, fat: 100 }), g(150, 200, 55));
+    expect(p.consumed).toBe(3300);
+    expect(p.over).toBe(1405);
+    expect(p.percent).toBe(100);
+  });
+});
+
+describe("goalText and remainderText with a unit", () => {
+  it("labels calories", () => {
+    expect(goalText(progressFor(1717, 2003), "kcal")).toBe("1717 / 2003 kcal");
+    expect(goalText(progressFor(1717, 0), "kcal")).toBe("1717 kcal · no goal set");
+    expect(remainderText(progressFor(1717, 2003), "kcal")).toBe("286 kcal left");
+    expect(remainderText(progressFor(2100, 2003), "kcal")).toBe("97 kcal over");
+  });
+
+  it("still defaults to grams", () => {
+    expect(goalText(progressFor(120, 150))).toBe("120 / 150 g");
+    expect(remainderText(progressFor(120, 150))).toBe("30 g left");
+  });
+});
+
+describe("barLabel", () => {
+  it("reads out the numbers, not a percentage", () => {
+    expect(barLabel("Protein", progressFor(120, 160))).toBe("Protein 120 of 160 g, 40 g left");
+  });
+
+  it("says over, so the hatch and the colour are never the only signal", () => {
+    expect(barLabel("Fat", progressFor(61, 55))).toBe("Fat 61 of 55 g, 6 g over");
+  });
+
+  it("says when the goal is met", () => {
+    expect(barLabel("Carbs", progressFor(200, 200))).toBe("Carbs 200 of 200 g, goal met");
+  });
+
+  it("says when no goal is set", () => {
+    expect(barLabel("Protein", progressFor(112, 0))).toBe("Protein 112 g, no goal set");
+  });
+
+  it("takes a unit for the calorie bar", () => {
+    expect(barLabel("Calories", progressFor(1717, 2003), "kcal")).toBe(
+      "Calories 1717 of 2003 kcal, 286 kcal left",
+    );
+  });
+
+  it("keeps a one-decimal total short", () => {
+    expect(barLabel("Fat", progressFor(12.3, 55))).toBe("Fat 12.3 of 55 g, 42.7 g left");
   });
 });

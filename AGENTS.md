@@ -222,3 +222,33 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   and ≈ 568 px in a Safari tab; a 44 px tab target with 4 px padding each side and a 1 px top
   border costs 53 px; with `main`'s 16 px top padding that leaves ≈ **499 px of content in a Safari
   tab**, which is the binding constraint. Notched phones cost 53 + 34 = 87 px but start from 844.
+
+- 2026-12-06 — A `not.toContain` markup assertion also matches **HTML comments**. The first
+  `index.html` for the tab bar carried the comment "Plain links, not role=\"tablist\": …" and that
+  failed the new `expect(html).not.toContain('role="tablist"')` case even though no element had the
+  role. Same class of trap as the `history`/`chart`/`calendar` ban in `tests/markup.test.ts`, which
+  reads `src/main.ts` as raw text and so counts prose in comments too. Rule: when a test forbids a
+  string anywhere in a file, do not name that string in a comment in that file — describe it
+  ("not the ARIA tabs pattern", "no navigation-entry writes") instead.
+- 2026-12-06 — Turning the single screen into `<section class="page">` blocks made the old global
+  `section { margin-top: 1.5rem }` indent every page by 1.5 rem, which no test catches and which
+  silently eats 24 px of a 499 px budget. Element-selector rules written for a one-screen layout
+  (`section`, `h2`) have to be re-checked or deleted when the document structure changes; both were
+  dead or harmful here and were removed.
+- 2026-12-06 — Vertical budget actually used by the four pages at 375 px, measured by adding up the
+  CSS box model (no headless browser is installed on this machine, so this is calculated, not
+  rendered): a goal bar row with the "112 / 150 g" line and the "38 g left" note stacked costs
+  ≈ 110 px, which puts four bars plus the heading and the alcohol line at ≈ 557 px — over budget.
+  Putting the two text lines side by side in a two-column grid (`.bar-row { grid-template-columns:
+  1fr auto }`, note right-aligned) drops a row to ≈ 86 px and the page to ≈ 462 px. The Goals page
+  is bounded by the length of `#goals-hint`: every ~50 characters of hint copy is another 20 px.
+- 2026-12-06 — `npm run check:sw` on `agent/pages-tabs` reports **19/19**, not the 18/18 recorded
+  in an earlier bullet; `scripts/check-sw.mjs` gained a check since that measurement. The number to
+  assert is "no failures", not a fixed total.
+- 2026-12-06 — Measured drift of the linked-goal split: across starting goals
+  `{0,0,0}`, `{150,200,67}`, `{0,200,60}`, `{1,1,1}` and targets
+  `{0,1,7,50,999,2000,2003,8000}`, `|goalCalories(setCalorieGoal(g,t)) − t|` peaked at **7 kcal**
+  against the theoretical bound of 8.5 (three half-gram roundings). 11 is the number the unit test
+  asserts, so it has real headroom. The ratio is preserved to within 0.002 of the old share, not
+  exactly, because each macro is rounded to a whole gram independently — assert a tolerance, not
+  `toBeCloseTo(x, 3)`, which is tighter than whole-gram rounding allows.

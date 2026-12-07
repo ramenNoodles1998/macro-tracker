@@ -26,101 +26,209 @@
   </head>
   <body>
     <main>
-      <header class="today">
-        <h1>Today</h1>
-        <p class="kcal" aria-live="polite"><span id="kcal">0</span> <span class="unit">kcal</span></p>
-      </header>
+      <!-- Four pages, one per hash route. Only #page-today ships visible, so a paint that
+           lands before the module runs shows Today rather than a blank screen. -->
+      <section id="page-today" class="page" aria-labelledby="today-heading">
+        <h1 class="page-title" id="today-heading" tabindex="-1">Today</h1>
 
-      <section class="numbers" aria-label="Today's numbers" aria-live="polite">
-        <article class="num" data-key="protein">
-          <h2>Protein</h2>
-          <p class="big"><span id="protein-value">0</span> <span class="unit">g</span></p>
-          <p class="goal" id="protein-goal"></p>
-          <progress id="protein-bar" max="100" value="0" aria-label="Protein goal progress"></progress>
-          <p class="note" id="protein-note"></p>
+        <!-- One polite live region for the whole graph: four bars each announcing on every
+             tap would be unusable. -->
+        <div class="bars" aria-live="polite">
+          <div class="bar-row" data-key="kcal">
+            <p class="bar-head">
+              <span class="bar-name">Calories</span>
+              <span class="bar-value"><span id="kcal">0</span> <span class="unit">kcal</span></span>
+            </p>
+            <div class="bar" id="kcal-bar" data-goal="unset" role="img" aria-label="Calories 0 kcal, no goal set"><span class="bar-fill"></span></div>
+            <p class="bar-goal" id="kcal-goal"></p>
+            <p class="note" id="kcal-note"></p>
+          </div>
+
+          <div class="bar-row" data-key="protein">
+            <p class="bar-head">
+              <span class="bar-name">Protein</span>
+              <span class="bar-value"><span id="protein-value">0</span> <span class="unit">g</span></span>
+            </p>
+            <div class="bar" id="protein-bar" data-goal="unset" role="img" aria-label="Protein 0 g, no goal set"><span class="bar-fill"></span></div>
+            <p class="bar-goal" id="protein-goal"></p>
+            <p class="note" id="protein-note"></p>
+          </div>
+
+          <div class="bar-row" data-key="carbs">
+            <p class="bar-head">
+              <span class="bar-name">Carbs</span>
+              <span class="bar-value"><span id="carbs-value">0</span> <span class="unit">g</span></span>
+            </p>
+            <div class="bar" id="carbs-bar" data-goal="unset" role="img" aria-label="Carbs 0 g, no goal set"><span class="bar-fill"></span></div>
+            <p class="bar-goal" id="carbs-goal"></p>
+            <p class="note" id="carbs-note"></p>
+          </div>
+
+          <div class="bar-row" data-key="fat">
+            <p class="bar-head">
+              <span class="bar-name">Fat</span>
+              <span class="bar-value"><span id="fat-value">0</span> <span class="unit">g</span></span>
+            </p>
+            <div class="bar" id="fat-bar" data-goal="unset" role="img" aria-label="Fat 0 g, no goal set"><span class="bar-fill"></span></div>
+            <p class="bar-goal" id="fat-goal"></p>
+            <p class="note" id="fat-note"></p>
+          </div>
+
+          <!-- Alcohol counts toward kcal but has no goal, so it gets a number and no bar. -->
+          <p class="alcohol-line">
+            Alcohol <strong><span id="alcohol-value">0</span> <span class="unit">g</span></strong>
+            · 7 kcal/g · counts toward kcal, not a goal
+          </p>
+        </div>
+      </section>
+
+      <section id="page-add" class="page" hidden aria-labelledby="add-heading">
+        <h1 class="page-title" id="add-heading" tabindex="-1">Add</h1>
+
+        <div class="adjust-row" data-key="protein">
+          <label class="adjust-label" for="protein-amount">
+            Protein <span class="adjust-now" data-key="protein">0 g today</span>
+          </label>
           <div class="adjust">
-            <label class="visually-hidden" for="protein-amount">Protein grams to add or subtract</label>
             <input id="protein-amount" inputmode="decimal" placeholder="5" autocomplete="off" />
             <button id="protein-sub" type="button" aria-label="Subtract protein">−</button>
             <button id="protein-add" type="button" aria-label="Add protein">+</button>
           </div>
-        </article>
+        </div>
 
-        <article class="num" data-key="carbs">
-          <h2>Carbs</h2>
-          <p class="big"><span id="carbs-value">0</span> <span class="unit">g</span></p>
-          <p class="goal" id="carbs-goal"></p>
-          <progress id="carbs-bar" max="100" value="0" aria-label="Carbs goal progress"></progress>
-          <p class="note" id="carbs-note"></p>
+        <div class="adjust-row" data-key="carbs">
+          <label class="adjust-label" for="carbs-amount">
+            Carbs <span class="adjust-now" data-key="carbs">0 g today</span>
+          </label>
           <div class="adjust">
-            <label class="visually-hidden" for="carbs-amount">Carb grams to add or subtract</label>
             <input id="carbs-amount" inputmode="decimal" placeholder="5" autocomplete="off" />
             <button id="carbs-sub" type="button" aria-label="Subtract carbs">−</button>
             <button id="carbs-add" type="button" aria-label="Add carbs">+</button>
           </div>
-        </article>
+        </div>
 
-        <article class="num" data-key="fat">
-          <h2>Fat</h2>
-          <p class="big"><span id="fat-value">0</span> <span class="unit">g</span></p>
-          <p class="goal" id="fat-goal"></p>
-          <progress id="fat-bar" max="100" value="0" aria-label="Fat goal progress"></progress>
-          <p class="note" id="fat-note"></p>
+        <div class="adjust-row" data-key="fat">
+          <label class="adjust-label" for="fat-amount">
+            Fat <span class="adjust-now" data-key="fat">0 g today</span>
+          </label>
           <div class="adjust">
-            <label class="visually-hidden" for="fat-amount">Fat grams to add or subtract</label>
             <input id="fat-amount" inputmode="decimal" placeholder="5" autocomplete="off" />
             <button id="fat-sub" type="button" aria-label="Subtract fat">−</button>
             <button id="fat-add" type="button" aria-label="Add fat">+</button>
           </div>
-        </article>
+        </div>
 
-        <article class="num alcohol" data-key="alcohol">
-          <h2>Alcohol</h2>
-          <p class="big"><span id="alcohol-value">0</span> <span class="unit">g</span></p>
-          <p class="note">7 kcal/g · counts toward kcal, not a goal</p>
-          <button id="drink-add" type="button" class="wide">+ 1 standard drink (14 g)</button>
+        <div class="adjust-row" data-key="alcohol">
+          <label class="adjust-label" for="alcohol-amount">
+            Alcohol <span class="adjust-now" data-key="alcohol">0 g today</span>
+          </label>
           <div class="adjust">
-            <label class="visually-hidden" for="alcohol-amount">Alcohol grams to add or subtract</label>
             <input id="alcohol-amount" inputmode="decimal" placeholder="14" autocomplete="off" />
             <button id="alcohol-sub" type="button" aria-label="Subtract alcohol">−</button>
             <button id="alcohol-add" type="button" aria-label="Add alcohol">+</button>
           </div>
-        </article>
+        </div>
+
+        <button id="drink-add" type="button" class="wide">+ 1 standard drink (14 g)</button>
+        <p class="error" id="adjust-error" role="alert"></p>
       </section>
 
-      <p class="error" id="adjust-error" role="alert"></p>
-
-      <section aria-labelledby="saved-heading">
-        <h2 id="saved-heading" tabindex="-1">Saved foods</h2>
+      <section id="page-foods" class="page" hidden aria-labelledby="saved-heading">
+        <h1 class="page-title" id="saved-heading" tabindex="-1">Foods</h1>
         <ul id="saved-list" class="saved"></ul>
         <p class="note" id="saved-empty">Nothing saved yet.</p>
-        <form id="saved-form" novalidate>
-          <label>Name <input name="name" autocomplete="off" required /></label>
-          <div class="grid4">
-            <label>Protein <input name="protein" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
-            <label>Carbs <input name="carbs" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
-            <label>Fat <input name="fat" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
-            <label>Alcohol <input name="alcohol" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
-          </div>
-          <button type="submit">Save food</button>
-          <p class="error" id="saved-error" role="alert"></p>
-        </form>
+        <!-- Collapsed by default so the list, not the form, owns the first screen. -->
+        <details id="saved-new">
+          <summary>New food</summary>
+          <form id="saved-form" novalidate>
+            <label>Name <input name="name" autocomplete="off" required /></label>
+            <div class="grid4">
+              <label>Protein <input name="protein" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+              <label>Carbs <input name="carbs" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+              <label>Fat <input name="fat" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+              <label>Alcohol <input name="alcohol" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+            </div>
+            <button type="submit">Save food</button>
+            <p class="error" id="saved-error" role="alert"></p>
+          </form>
+        </details>
       </section>
 
-      <section aria-labelledby="goals-heading">
-        <h2 id="goals-heading">Daily goals</h2>
+      <section id="page-goals" class="page" hidden aria-labelledby="goals-heading">
+        <h1 class="page-title" id="goals-heading" tabindex="-1">Goals</h1>
+        <!-- No Save button: every field commit and every +/- tap writes state at once, so
+             all four numbers stay in step. The form element only exists to group the fields. -->
         <form id="goals-form" novalidate>
-          <div class="grid4">
-            <label>Protein <input name="protein" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
-            <label>Carbs <input name="carbs" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
-            <label>Fat <input name="fat" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+          <div class="goal-row" data-key="kcal">
+            <label class="goal-label" for="goal-kcal">Calories</label>
+            <input id="goal-kcal" name="kcal" inputmode="numeric" autocomplete="off" />
+            <span class="goal-unit">kcal</span>
+            <button id="goal-kcal-sub" type="button" aria-label="Decrease calorie goal by 50">−</button>
+            <button id="goal-kcal-add" type="button" aria-label="Increase calorie goal by 50">+</button>
           </div>
-          <button type="submit">Save goals</button>
+
+          <div class="goal-row" data-key="protein">
+            <label class="goal-label" for="goal-protein">Protein</label>
+            <input id="goal-protein" name="protein" inputmode="decimal" autocomplete="off" />
+            <span class="goal-unit">g</span>
+            <button id="goal-protein-sub" type="button" aria-label="Decrease protein goal by 5 grams">−</button>
+            <button id="goal-protein-add" type="button" aria-label="Increase protein goal by 5 grams">+</button>
+          </div>
+
+          <div class="goal-row" data-key="carbs">
+            <label class="goal-label" for="goal-carbs">Carbs</label>
+            <input id="goal-carbs" name="carbs" inputmode="decimal" autocomplete="off" />
+            <span class="goal-unit">g</span>
+            <button id="goal-carbs-sub" type="button" aria-label="Decrease carb goal by 5 grams">−</button>
+            <button id="goal-carbs-add" type="button" aria-label="Increase carb goal by 5 grams">+</button>
+          </div>
+
+          <div class="goal-row" data-key="fat">
+            <label class="goal-label" for="goal-fat">Fat</label>
+            <input id="goal-fat" name="fat" inputmode="decimal" autocomplete="off" />
+            <span class="goal-unit">g</span>
+            <button id="goal-fat-sub" type="button" aria-label="Decrease fat goal by 5 grams">−</button>
+            <button id="goal-fat-add" type="button" aria-label="Increase fat goal by 5 grams">+</button>
+          </div>
+
           <p class="error" id="goals-error" role="alert"></p>
         </form>
-        <p class="note">Leave a goal at 0 to track it without a target.</p>
+        <p class="note" id="goals-hint">
+          Calories always come from the macros: 4 kcal per gram of protein and carbs, 9 for fat.
+          Changing calories keeps your macro ratio and rounds to whole grams, so the total can
+          land a few kcal from the number you typed. A goal of 0 is off.
+        </p>
       </section>
     </main>
+
+    <!-- Plain links, not the ARIA tabs pattern: the hash is the state, so anchors give
+         reload, the back gesture and keyboard support with no JavaScript of their own. -->
+    <nav id="tabbar" aria-label="Sections">
+      <a class="tab" id="tab-today" href="#today" aria-current="page">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="3" y="11" width="4" height="9" rx="1" /><rect x="10" y="6" width="4" height="14" rx="1" /><rect x="17" y="14" width="4" height="6" rx="1" />
+        </svg>
+        <span class="tab-label">Today</span>
+      </a>
+      <a class="tab" id="tab-add" href="#add">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="10.5" y="4" width="3" height="16" rx="1.5" /><rect x="4" y="10.5" width="16" height="3" rx="1.5" />
+        </svg>
+        <span class="tab-label">Add</span>
+      </a>
+      <a class="tab" id="tab-foods" href="#foods">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M3 11h18a9 9 0 0 1-18 0Z" /><rect x="2" y="19" width="20" height="2.5" rx="1.25" />
+        </svg>
+        <span class="tab-label">Foods</span>
+      </a>
+      <a class="tab" id="tab-goals" href="#goals">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M12 3a9 9 0 1 0 9 9h-3a6 6 0 1 1-6-6V3Z" /><circle cx="12" cy="12" r="2.5" />
+        </svg>
+        <span class="tab-label">Goals</span>
+      </a>
+    </nav>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

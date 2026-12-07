@@ -51,13 +51,14 @@ body {
 }
 
 /* max() keeps portrait identical to before: the left/right insets are 0 there, so the
-   padding stays 1rem and only the notch (landscape) and the home indicator win. */
+   padding stays 1rem and only the notch (landscape) and the home indicator win.
+   The bottom padding also clears the fixed tab bar (44px target + 8px padding + border). */
 main {
   max-width: 34rem;
   margin: 0 auto;
   padding-top: max(1rem, env(safe-area-inset-top, 0px));
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
-  padding-bottom: max(3rem, calc(env(safe-area-inset-bottom, 0px) + 2rem));
+  padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px) + 1rem);
   padding-left: max(1rem, env(safe-area-inset-left, 0px));
 }
 
@@ -66,59 +67,157 @@ h1 {
   font-size: 1.5rem;
 }
 
-h2 {
-  margin: 0 0 0.25rem;
-  font-size: 0.95rem;
+/* One page per hash route. `hidden` is the only mechanism: it also removes the page
+   from the accessibility tree and from tab order. */
+.page[hidden] {
+  display: none;
+}
+
+.page-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+}
+
+/* Headings are focus targets on a route change, so the move has to be visible. */
+.page-title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+
+#tabbar {
+  position: fixed;
+  inset: auto 0 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--card);
+  border-top: 1px solid var(--field-border);
+  padding-top: 4px;
+  /* The home indicator: 0 on a phone with a physical home button, 34px on a notched one. */
+  padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  text-decoration: none;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.tab[aria-current="page"] {
+  color: var(--accent);
+}
+
+.tab-icon {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+
+.bars {
+  display: grid;
+  gap: 0.6rem;
+}
+
+/* Two text columns under the bar — "112 / 150 g" left, "38 g left" right — so each of
+   the four rows costs one line of copy instead of two. That is what keeps the whole
+   graph inside a 375x667 viewport without scrolling. */
+.bar-row {
+  background: var(--card);
+  border-radius: 0.6rem;
+  padding: 0.45rem 0.65rem 0.5rem;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 0.5rem;
+}
+
+.bar-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.3rem;
+}
+
+.bar-name {
+  font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
 }
 
-.today {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-bottom: 0.5rem;
+.bar-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
-.kcal {
-  margin: 0;
-  font-size: 2rem;
-  font-weight: 700;
+.bar {
+  grid-column: 1 / -1;
+  height: 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--field-bg);
+  border: 1px solid var(--field-border);
+  overflow: hidden;
+}
+
+/* No goal yet: an empty dashed track, so it reads as "off" rather than as "0 % done". */
+.bar[data-goal="unset"] {
+  border-style: dashed;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+}
+
+/* Over goal: a different colour AND a hatch, never colour alone. The note text and the
+   bar's own aria-label both say "over" as well. */
+.bar.over .bar-fill {
+  background: var(--over);
+  background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 0.35) 0 4px, rgb(0 0 0 / 0) 4px 8px);
+}
+
+.bar-goal {
+  grid-column: 1;
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-row .note {
+  grid-column: 2;
+  margin-top: 0.35rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.alcohol-line {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.alcohol-line strong {
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
 .unit {
-  font-size: 0.55em;
+  font-size: 0.6em;
   font-weight: 500;
   color: var(--muted);
-}
-
-.numbers {
-  display: grid;
-  gap: 0.75rem;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-}
-
-.num {
-  background: var(--card);
-  border-radius: 0.75rem;
-  padding: 0.85rem;
-}
-
-.num .big {
-  margin: 0;
-  font-size: 2.6rem;
-  font-weight: 700;
-  line-height: 1.05;
-  font-variant-numeric: tabular-nums;
-}
-
-.goal {
-  margin: 0.2rem 0 0.35rem;
-  font-variant-numeric: tabular-nums;
 }
 
 .note {
@@ -131,25 +230,62 @@ h2 {
   color: var(--over);
 }
 
-progress {
-  width: 100%;
-  height: 0.5rem;
-  accent-color: var(--accent);
+.adjust-row {
+  margin-bottom: 0.6rem;
 }
 
-progress.over {
-  accent-color: var(--over);
+.adjust-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.adjust-now {
+  font-variant-numeric: tabular-nums;
 }
 
 .adjust {
   display: flex;
   gap: 0.4rem;
-  margin-top: 0.7rem;
+  margin-top: 0.25rem;
 }
 
 .adjust input {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.goal-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.goal-label {
+  grid-column: 1 / -1;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.goal-unit {
+  font-size: 0.85rem;
+  color: var(--muted);
+  min-width: 2.2rem;
+}
+
+#saved-new {
+  margin-top: 1rem;
+}
+
+#saved-new summary {
+  cursor: pointer;
+  padding: 0.6rem 0;
+  font-weight: 600;
+  min-height: 2.75rem;
 }
 
 input {
@@ -199,10 +335,6 @@ button.remove {
   color: var(--danger);
   min-width: 0;
   padding: 0.4rem 0.5rem;
-}
-
-section {
-  margin-top: 1.5rem;
 }
 
 form {
