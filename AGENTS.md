@@ -18,12 +18,16 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
 
 ## Learned
 
-- 2026-12-06 — **Product principle: extremely simple.** This is a personal macro counter, not a
+- 2026-12-06 — ~~**Product principle: extremely simple.** This is a personal macro counter, not a
   nutrition platform. One screen, no router, no framework, no accounts, no charts, no history UI.
   Fewer features done well beats more features. Today's protein/carbs/fat/alcohol as four running
   numbers, +/- adjustment, saved foods, three daily goals. Before adding anything, ask whether it
   could be removed instead; if a feature needs a second screen or a new dependency, the answer is
-  no.
+  no.~~
+  **SUPERSEDED 2026-12-06** by the owner's revised product principle recorded at the end of this
+  section ("Product principle (ACTIVE, set by the owner 2026-12-06): extremely simple, a few short
+  pages"). The one-screen / no-charts clauses no longer apply. Kept for date history only — do not
+  judge code against this bullet.
 - 2026-12-06 — Storage is versioned and migrations never drop data. v1 (`macro-tracker:entries:v1`,
   a flat `Entry[]`) folds into v2 (`macro-tracker:state:v2`, `{version, days, saved, goals}`) where
   each day holds running gram totals. Migration runs only when no v2 record exists, so it cannot
@@ -38,10 +42,13 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   `tests/markup.test.ts` guards the `index.html` element-id contract by reading the files as text.
   It is the cheapest way to catch a missing `getElementById` target without adding a dependency.
 
-- 2026-12-06 — Product principle: this app is an **extremely simple** personal macro counter. One
+- 2026-12-06 — ~~Product principle: this app is an **extremely simple** personal macro counter. One
   screen, no router, no framework, no accounts, no charts, no history UI. Fewer features done well
   beats more features. Before adding anything, ask whether it fits on the one screen; if it needs
-  navigation, it does not belong here.
+  navigation, it does not belong here.~~
+  **SUPERSEDED 2026-12-06** by the revised product principle at the end of this section. Navigation
+  between a few short pages is now required, and a goal bar graph is now required. Kept for date
+  history only — do not judge code against this bullet.
 - 2026-12-06 — Build quirk: `tsconfig.json` sets `types: ["vitest/globals"]`, which excludes
   `vite/client`, so `import "./style.css"` from `src/*.ts` fails `tsc --noEmit` with TS2882
   (verified with the repo's own tsc 7.0.2). Reference CSS from `index.html` with
@@ -64,7 +71,9 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   untouched as the backup") asserts. The presence of `macro-tracker:state:v2` is the only thing
   preventing a second migration, and a v2 payload that cannot be read is parked verbatim under
   `macro-tracker:state:v2:corrupt` before it is replaced. Also: the "extremely simple" product
-  principle is recorded twice in this section already — do not add a third copy.
+  principle was recorded twice in this section; both copies are now struck through and superseded.
+  The single authority is the ACTIVE principle bullet at the end of this section — do not add a
+  further copy of either the old or the new wording.
 
 - 2026-12-06 — `tsconfig.json`'s `include` is `["src","tests"]`, so `vite.config.ts`,
   `vitest.config.ts` and any `.js` file under `src/` are never seen by `tsc --noEmit` (`allowJs` is
@@ -128,3 +137,30 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   worker and passes 19/19 on the fixed one. It self-starts `vite preview` (needs `--bypass-lock`:
   vite 8 refuses a second preview per project) and runs as `npm run check:sw`, kept out of
   `npm test` because it needs a build and a server. It still cannot replace a browser.
+
+- 2026-12-06 — **Product principle (ACTIVE, set by the owner 2026-12-06).** This supersedes both
+  struck-through "one screen, no router, no charts" bullets above. The app is still **extremely
+  simple and personal**, but it is now **split into a few short pages so each section fits on an
+  iPhone screen with minimal or no scrolling**. Judge all new code against this bullet.
+  - Pages: **Today** (totals + bar graph), **Add** (+/- for protein, carbs, fat, alcohol, and the
+    standard-drink button), **Foods** (saved foods/meals: add to today, create, delete), **Goals**
+    (calorie, protein, carbs, fat goals). Navigation is a **bottom tab bar**: thumb reachable,
+    respects the home-indicator safe area, 44px minimum targets. Routing is the **URL hash**
+    (`#today`, `#add`, `#foods`, `#goals`) so the back gesture and reload work and the installed
+    home-screen app opens on Today. Focus moves to the page heading on tab change. Each page fits a
+    375x667 viewport (iPhone SE) without scrolling in the common case; the Foods list may scroll
+    when long.
+  - Graphs are **required, not forbidden**: a bar graph of today's calories, protein, carbs and fat
+    against their goals, in plain HTML/CSS or inline SVG. Over-goal must be visibly different from
+    under-goal **and never by colour alone** (a text label too). Every bar carries a text
+    equivalent such as "Protein 120 of 160 g, 40 g left". Alcohol is a number only, no bar, no goal.
+  - **Calories always come from macros** — 4 kcal/g protein, 4 kcal/g carbs, 9 kcal/g fat,
+    7 kcal/g alcohol. There is never a direct calorie entry field. The user sets a daily **calorie
+    goal** and sees consumed / goal with remaining or over.
+  - Still forbidden: no framework, no router library, no chart library, **no new runtime
+    dependencies**, no accounts, no server, no history UI. Adding a page is allowed; adding a
+    dependency is not.
+  - Everything that already works stays working: offline service worker (its precache list must
+    include any new asset), installability, the v1 -> v2 migration, the 0-floor on every gram
+    number, and the existing tests. Adding the calorie goal is a **state migration**: add the field
+    with a sensible empty default and keep existing goals and days. Never drop data.
