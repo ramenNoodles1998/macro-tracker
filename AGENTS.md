@@ -164,3 +164,61 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
     include any new asset), installability, the v1 -> v2 migration, the 0-floor on every gram
     number, and the existing tests. Adding the calorie goal is a **state migration**: add the field
     with a sensible empty default and keep existing goals and days. Never drop data.
+
+- 2026-12-06 — Baseline on `agent/pages-tabs` (HEAD 95efeee), measured not assumed: `npm test` is
+  **162 tests in 4 files** (`storage` 20, `markup` 46, `pwa` 33, `macros` 63) and `npm run build`
+  is clean, emitting `dist/sw.js` with `CACHE = "macros-v1-a2a8591d"` and a 5-entry `PRECACHE`
+  (`/`, the hashed `.css`, the hashed `.js`, `/apple-touch-icon-180.png`,
+  `/manifest.webmanifest`). `scripts/check-sw.mjs` contains **18** `check(...)` calls, so a healthy
+  `npm run check:sw` reports 18/18, not 19/19 as an earlier bullet implied.
+- 2026-12-06 — The iOS input-zoom trap recorded earlier is **fixed and pinned**: `src/style.css`'s
+  `input` rule (lines 155-168) sets an explicit `font-size: 1rem` and no longer uses
+  `font: inherit`, and `tests/pwa.test.ts` asserts exactly that plus `min-height: 2.75rem`. The
+  `font: inherit` that remains at line 176 is on `button`, which cannot trigger focus zoom. Rule
+  for new CSS: never set `font-size` below `1rem` on any `input`, because `label` is `0.85rem` and
+  most fields are wrapped in one.
+- 2026-12-06 — `tests/markup.test.ts`'s "has no history UI" case asserts that `src/main.ts`
+  lowercased contains none of `history`, `chart`, `calendar`. That makes it a **hard constraint on
+  routing**: `history.pushState` / `history.replaceState` cannot be used, so hash routing must go
+  through `<a href="#…">` plus a `hashchange` listener and `location.hash`, and nothing in the DOM
+  layer may be named `chart`. It also means an unknown hash cannot be redirected without pushing a
+  history entry, so the chosen behaviour is to render the default page and leave the URL alone.
+- 2026-12-06 — `src/vite-env.d.ts` (`/// <reference types="vite/client" />`) is present, so the
+  TS2882 side-effect-CSS-import trap is already neutralised on this branch and `import.meta.env`
+  typechecks. The stylesheet is still delivered by `<link rel="stylesheet" href="/src/style.css">`
+  from `index.html`, and both `tests/markup.test.ts` and `tests/pwa.test.ts` assert that exact
+  href, so moving it to a JS import would fail two tests even though it would now compile.
+- 2026-12-06 — `coerceState` in `src/macros.ts` **ignores `src["version"]` entirely** and always
+  stamps `STATE_VERSION` on its result. So bumping `STATE_VERSION` alone changes nothing at read
+  time; a real format change would need explicit version gating plus a new key, and a new key
+  would stop `macro-tracker:state:v2` from being the thing that blocks the v1 migration, which is
+  how double-counting is currently prevented. Prefer deriving new values over storing them.
+- 2026-12-06 — Verified arithmetic for the linked goal model (`4p + 4c + 9f`, ratio preserved,
+  whole grams): scaling the macro goals to a new calorie target and distributing the *delta* in
+  proportion to each macro's share of goal calories are the **same arithmetic**
+  (`k_i + (T − K)·s_i = T·s_i`), so with a target clamped to `[0, 8000]` and non-negative shares no
+  macro goal can ever be driven negative from the calorie field. The visible "spill-over" case is a
+  macro already sitting at 0: its share is 0, it stays 0, and the others absorb the whole target
+  (e.g. `{0, 200 g, 60 g}` retargeted to 2000 kcal → `{0, 299 g, 90 g}` = 2006 kcal). The clamp
+  branch is still worth implementing so the split function is total for a corrupt share vector.
+- 2026-12-06 — A calorie-goal cap of **8000** is not arbitrary: `8000 / 4 === MAX_INPUT_GRAMS`
+  (2000), so even a 100%-protein or 100%-carb split lands at exactly the existing per-field gram
+  ceiling and the calorie clamp can never fight the gram clamp. Rounding each macro to whole grams
+  and then recomputing kcal from the rounded grams drifts from the typed value by at most 8.5 kcal
+  in theory (three half-gram roundings: `0.5·4 + 0.5·4 + 0.5·9`); measured drift across
+  `t ∈ {0,1,7,50,999,2000,2003,8000}` was `−2 … +4`.
+- 2026-12-06 — The service worker's precache list needs **no manual maintenance**: `vite.config.ts`
+  `generateBundle` takes every bundle key except `index.html` plus every file in `publicDir`
+  (`readdirSync`), and the cache name is `macros-v1-${sha256(precacheList).slice(0,8)}`. Any asset
+  that is either bundled or in `public/` is therefore cached automatically, and any change to
+  `src/main.ts` or `src/style.css` moves the content hashes and so bumps the cache version with no
+  edit to `src/sw.js`. The one gap: changing **only** `index.html` does not move the cache name,
+  because `index.html` is filtered out of the hashed list — safe in practice because navigations
+  are network-first. Also: a second HTML entry would be precached as a plain asset, so keep the app
+  to one HTML file.
+- 2026-12-06 — `env(safe-area-inset-bottom)` is **0** on an iPhone SE (physical home button, no
+  home indicator), so a bottom tab bar cannot rely on the inset for breathing room. Working
+  vertical budget at 375×667: visible viewport ≈ 647 px installed (standalone, 20 px status bar)
+  and ≈ 568 px in a Safari tab; a 44 px tab target with 4 px padding each side and a 1 px top
+  border costs 53 px; with `main`'s 16 px top padding that leaves ≈ **499 px of content in a Safari
+  tab**, which is the binding constraint. Notched phones cost 53 + 34 = 87 px but start from 844.
