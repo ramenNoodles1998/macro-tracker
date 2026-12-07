@@ -35,7 +35,15 @@ import {
   nearestSplitHandle,
   splitHandles,
   splitPercents,
-  BODYBUILDING_SPLIT,
+  addedMealText,
+  buildMeal,
+  clampServings,
+  matchesSearch,
+  mealSummary,
+  mealTotals,
+  savedMealText,
+  MAX_SERVINGS,
+  type Meal,
   type SplitHandles,
   sumLog,
   type AmountKey,
@@ -234,6 +242,7 @@ function savedRow(item: SavedItem): HTMLLIElement {
   const actions = document.createElement("div");
   actions.className = "row-actions";
   actions.append(add, remove);
+  li.dataset["search"] = item.name;
   li.append(text, actions);
   return li;
 }
@@ -356,7 +365,8 @@ function focusAfterLogDelete(): void {
 /** Rebuilds the saved list. Only called when the list itself changed. */
 function renderSaved(): void {
   savedList.replaceChildren(...state.saved.map(savedRow));
-  savedEmpty.hidden = state.saved.length > 0;
+  renderMealBuilder();
+  applySearch();
 }
 
 /**
@@ -381,6 +391,7 @@ function render(): void {
   renderTotals();
   renderLog();
   renderSaved();
+  renderMeals();
   renderGoals();
 }
 
@@ -453,6 +464,191 @@ savedForm.addEventListener("submit", (ev) => {
   savedForm.reset();
   renderSaved();
   foodsStatus.textContent = savedFoodText(item.name);
+});
+
+/* ---------------------------------------------------------------------------
+ * Meals: named groups of saved foods, added to today as one log entry. And one search
+ * box that filters meals, foods, and the meal builder.
+ * ------------------------------------------------------------------------ */
+
+const mealList = el<HTMLUListElement>("meal-list");
+const mealsEmpty = el("meals-empty");
+const mealsHeading = el("meals-heading");
+const mealForm = el<HTMLFormElement>("meal-form");
+const mealBuilder = el<HTMLUListElement>("meal-builder");
+const mealBuilderEmpty = el("meal-builder-empty");
+const mealTotal = el("meal-total");
+const mealError = el("meal-error");
+const foodSearch = el<HTMLInputElement>("food-search");
+
+/** Servings picked in the meal builder, by saved-food id. Cleared when a meal is saved. */
+const builderServings = new Map<string, number>();
+
+function mealRow(meal: Meal): HTMLLIElement {
+  const li = document.createElement("li");
+  li.dataset["search"] = `${meal.name} ${meal.parts.map((p) => p.name).join(" ")}`;
+
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = meal.name;
+  const parts = document.createElement("span");
+  parts.className = "meta";
+  parts.textContent = mealSummary(meal);
+  const totals = mealTotals(meal);
+  const numbers = document.createElement("span");
+  numbers.className = "meta";
+  numbers.textContent = `${savedSummary({ id: "", name: "", ...totals })} · ${calories(totals)}\u00a0kcal`;
+  const text = document.createElement("div");
+  text.className = "row-text";
+  text.append(name, parts, numbers);
+
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "add";
+  add.textContent = "Add";
+  add.setAttribute("aria-label", `Add meal ${meal.name} to today`);
+  add.addEventListener("click", () => {
+    commitAdd({ id: crypto.randomUUID(), time: localISOTime(), label: meal.name, ...mealTotals(meal) });
+    foodsStatus.textContent = addedMealText(meal, dayTotalsFor(state, today));
+  });
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "remove";
+  remove.textContent = "Delete";
+  remove.setAttribute("aria-label", `Delete meal ${meal.name}`);
+  remove.addEventListener("click", () => {
+    if (!window.confirm(`Delete meal "${meal.name}"?`)) return;
+    const row = state.meals.findIndex((m) => m.id === meal.id);
+    state = { ...state, meals: state.meals.filter((m) => m.id !== meal.id) };
+    saveState(state);
+    renderMeals();
+    foodsStatus.textContent = deletedFoodText(meal.name);
+    const buttons = mealList.querySelectorAll<HTMLButtonElement>("button.remove");
+    const next = buttons[Math.min(row, buttons.length - 1)];
+    if (next) next.focus();
+    else mealsHeading.focus();
+  });
+
+  const actions = document.createElement("div");
+  actions.className = "row-actions";
+  actions.append(add, remove);
+  li.append(text, actions);
+  return li;
+}
+
+function renderMeals(): void {
+  mealList.replaceChildren(...state.meals.map(mealRow));
+  applySearch();
+}
+
+function builderTotalText(): string {
+  const picked = buildMeal("", "preview", state.saved, Object.fromEntries(builderServings));
+  if (typeof picked === "string") return "";
+  const t = mealTotals(picked);
+  return `This meal: ${savedSummary({ id: "", name: "", ...t })} · ${calories(t)}\u00a0kcal`;
+}
+
+function builderRow(item: SavedItem): HTMLLIElement {
+  const li = document.createElement("li");
+  li.dataset["search"] = item.name;
+
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = item.name;
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.textContent = `${calories(item)}\u00a0kcal each`;
+  const text = document.createElement("div");
+  text.className = "row-text";
+  text.append(name, meta);
+
+  const count = document.createElement("output");
+  count.setAttribute("aria-live", "polite");
+  const paint = (): void => {
+    const n = builderServings.get(item.id) ?? 0;
+    count.textContent = String(n);
+    count.classList.toggle("zero", n === 0);
+    count.setAttribute("aria-label", `${item.name}: ${n} serving${n === 1 ? "" : "s"}`);
+    mealTotal.textContent = builderTotalText();
+  };
+  const step = (delta: number): void => {
+    const n = clampServings((builderServings.get(item.id) ?? 0) + delta);
+    if (n === 0) builderServings.delete(item.id);
+    else builderServings.set(item.id, Math.min(n, MAX_SERVINGS));
+    mealError.textContent = "";
+    paint();
+  };
+  const less = document.createElement("button");
+  less.type = "button";
+  less.textContent = "\u2212";
+  less.setAttribute("aria-label", `One less ${item.name}`);
+  less.addEventListener("click", () => step(-1));
+  const more = document.createElement("button");
+  more.type = "button";
+  more.textContent = "+";
+  more.setAttribute("aria-label", `One more ${item.name}`);
+  more.addEventListener("click", () => step(1));
+
+  const stepper = document.createElement("div");
+  stepper.className = "stepper";
+  stepper.append(less, count, more);
+  li.append(text, stepper);
+  paint();
+  return li;
+}
+
+function renderMealBuilder(): void {
+  // Forget servings for foods that no longer exist.
+  for (const id of [...builderServings.keys()]) {
+    if (!state.saved.some((s) => s.id === id)) builderServings.delete(id);
+  }
+  mealBuilder.replaceChildren(...state.saved.map(builderRow));
+  mealBuilderEmpty.hidden = state.saved.length > 0;
+  mealTotal.textContent = builderTotalText();
+}
+
+/** Hides rows that do not match the search; says so when a list has nothing to show. */
+function applySearch(): void {
+  const query = foodSearch.value;
+  const filter = (list: HTMLUListElement): number => {
+    let shown = 0;
+    for (const li of list.querySelectorAll<HTMLLIElement>(":scope > li")) {
+      const hit = matchesSearch(li.dataset["search"] ?? "", query);
+      li.hidden = !hit;
+      if (hit) shown += 1;
+    }
+    return shown;
+  };
+  const searching = query.trim() !== "";
+  const meals = filter(mealList);
+  const foods = filter(savedList);
+  filter(mealBuilder);
+  mealsEmpty.hidden = meals > 0;
+  mealsEmpty.textContent = searching && state.meals.length > 0 ? "No meals match." : "No meals yet.";
+  savedEmpty.hidden = foods > 0;
+  savedEmpty.textContent = searching && state.saved.length > 0 ? "No foods match." : "Nothing saved yet.";
+}
+
+foodSearch.addEventListener("input", applySearch);
+
+mealForm.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const meal = buildMeal(crypto.randomUUID(), field(mealForm, "meal-name"), state.saved, Object.fromEntries(builderServings));
+  if (typeof meal === "string") {
+    foodsStatus.textContent = "";
+    mealError.textContent = meal;
+    return;
+  }
+  mealError.textContent = "";
+  state = { ...state, meals: [...state.meals, meal] };
+  saveState(state);
+  builderServings.clear();
+  mealForm.reset();
+  renderMeals();
+  renderMealBuilder();
+  applySearch();
+  foodsStatus.textContent = savedMealText(meal);
 });
 
 /* ---------------------------------------------------------------------------
@@ -623,16 +819,6 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const
     if (splitDrag !== null) endSplit();
   });
 }
-
-el<HTMLButtonElement>("split-bodybuilding").addEventListener("click", () => {
-  const kcal = goalCalories(state.goals);
-  if (kcal === 0) {
-    goalsError.textContent = "Set a calorie goal first, then pick the split.";
-    return;
-  }
-  goalsError.textContent = "";
-  commitGoals(goalsFromSplit(kcal, BODYBUILDING_SPLIT));
-});
 
 for (const which of ["a", "b"] as const) {
   splitHandleEls[which].addEventListener("keydown", (ev) => {

@@ -125,7 +125,27 @@
         <!-- Above the list, not below it: a long list scrolls, and a confirmation the
              user has to scroll to find is no confirmation. -->
         <p class="status" id="foods-status" aria-live="polite"></p>
-        <ul id="saved-list" class="saved"></ul>
+        <!-- One search for the whole page: it filters meals, foods, and the meal builder. -->
+        <input id="food-search" class="search" type="search" placeholder="Search foods and meals"
+               aria-label="Search foods and meals" autocomplete="off" enterkeyhint="search" />
+
+        <h2 class="list-heading" id="meals-heading">Meals</h2>
+        <ul id="meal-list" class="saved" aria-labelledby="meals-heading"></ul>
+        <p class="note" id="meals-empty">No meals yet.</p>
+        <details id="meal-new">
+          <summary>New meal</summary>
+          <form id="meal-form" novalidate>
+            <label>Meal name <input name="meal-name" autocomplete="off" /></label>
+            <ul id="meal-builder" class="builder" aria-label="Foods in this meal"></ul>
+            <p class="note" id="meal-builder-empty">Save a few foods first, then group them here.</p>
+            <p class="meta" id="meal-total"></p>
+            <button type="submit">Save meal</button>
+            <p class="error" id="meal-error" role="alert"></p>
+          </form>
+        </details>
+
+        <h2 class="list-heading" id="foods-heading">Foods</h2>
+        <ul id="saved-list" class="saved" aria-labelledby="foods-heading"></ul>
         <p class="note" id="saved-empty">Nothing saved yet.</p>
         <!-- Collapsed by default so the list, not the form, owns the first screen. -->
         <details id="saved-new">
@@ -158,11 +178,7 @@
 
           <!-- The split: two dividers on one bar. Dragging only changes how the calories
                divide; calories stay put. The grams below follow from the split. -->
-          <div class="split-head">
-            <p class="goal-label split-label" id="split-label">Split</p>
-            <button type="button" class="preset-btn" id="split-bodybuilding"
-                    aria-label="Use the bodybuilding split: 40% protein, 40% carbs, 20% fat">Bodybuilding 40/40/20</button>
-          </div>
+          <p class="goal-label split-label" id="split-label">Split</p>
           <div class="split" id="split" aria-labelledby="split-label">
             <div class="split-seg seg-protein" id="seg-protein"><span>P</span></div>
             <div class="split-seg seg-carbs" id="seg-carbs"><span>C</span></div>

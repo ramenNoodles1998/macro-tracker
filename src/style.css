@@ -308,7 +308,13 @@ h1 {
   margin-top: 1rem;
 }
 
-#saved-new summary {
+/* Tight under the meals list so meals and foods share the first screen. */
+#meal-new {
+  margin-top: 0.25rem;
+}
+
+#saved-new summary,
+#meal-new summary {
   cursor: pointer;
   padding: 0.6rem 0;
   font-weight: 600;
@@ -491,16 +497,8 @@ label {
 
 /* Macro split bar: one bar, three segments, two dividers. Segment colours are backed by
    the P/C/F letters and the "g · %" text beside each field, so colour is never the only cue. */
-.split-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin: 0.2rem 0 0.25rem;
-}
-
 .split-label {
-  margin: 0;
+  margin: 0.2rem 0 0.25rem;
 }
 
 .split {
@@ -587,8 +585,66 @@ label {
   opacity: 0.5;
 }
 
-/* Preset button beside the Split label; keeps the 44px tap target. */
-.preset-btn {
-  font-size: 0.85rem;
-  padding: 0 0.75rem;
+
+/* Foods page: search, section headings, and the meal builder. */
+.search {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.list-heading {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0.75rem 0 0.4rem;
+}
+
+.builder {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.builder li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.5rem;
+  border: 1px solid var(--field-border);
+  border-radius: 0.6rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.stepper output {
+  min-width: 1.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.stepper output.zero {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Rows set display:grid, which would otherwise beat the hidden attribute search relies on. */
+.saved li[hidden],
+.builder li[hidden] {
+  display: none;
+}
+
+#meal-total:empty {
+  display: none;
 }
