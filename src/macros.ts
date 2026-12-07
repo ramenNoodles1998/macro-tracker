@@ -269,6 +269,62 @@ export function barLabel(name: string, p: Progress, unit = "g"): string {
 }
 
 /* ---------------------------------------------------------------------------
+ * Per-page confirmations.
+ *
+ * Today's running numbers live on the Today page, so an action taken on Add, Foods or
+ * Goals changed nothing the user could see: the only feedback was on a page that is
+ * `hidden` at the time. Each page therefore gets one short sentence of its own, which
+ * doubles as its polite announcement. The copy lives here so it can be unit tested
+ * without a DOM.
+ * ------------------------------------------------------------------------ */
+
+/** Display name for each tracked number, used in the confirmation sentences. */
+export const AMOUNT_LABELS: Readonly<Record<AmountKey, string>> = Object.freeze({
+  protein: "Protein",
+  carbs: "Carbs",
+  fat: "Fat",
+  alcohol: "Alcohol",
+});
+
+/**
+ * Grams per macro as a readable list: "40 g protein, 55 g carbs, 12 g fat". Alcohol is
+ * appended only when there is some, so an ordinary food never mentions it.
+ */
+export function amountsText(amounts: DayTotals): string {
+  const parts = MACRO_KEYS.map((key) => `${formatGrams(amounts[key])} g ${key}`);
+  if (amounts.alcohol > 0) parts.push(`${formatGrams(amounts.alcohol)} g alcohol`);
+  return parts.join(", ");
+}
+
+/**
+ * Foods page: the receipt for a one-tap add. Without it the tap produced no visible
+ * change at all, and a second tap silently added the food twice.
+ */
+export function addedFoodText(item: SavedItem, day: DayTotals): string {
+  return `Added ${item.name}: ${amountsText(item)}. Today ${calories(day)} kcal.`;
+}
+
+/** Foods page: a new food was stored. */
+export function savedFoodText(name: string): string {
+  return `Saved ${name}.`;
+}
+
+/** Foods page: a food was removed from the list. Today's numbers are untouched. */
+export function deletedFoodText(name: string): string {
+  return `Deleted ${name}. Today's numbers are unchanged.`;
+}
+
+/** Add page: the new running total for the number that was just changed. */
+export function adjustedText(key: AmountKey, day: DayTotals): string {
+  return `${AMOUNT_LABELS[key]} ${formatGrams(day[key])} g today. ${calories(day)} kcal.`;
+}
+
+/** Goals page: the four linked numbers as they stand after a write. */
+export function goalsSavedText(goals: Goals): string {
+  return `Goals saved: ${goalCalories(goals)} kcal, ${amountsText({ ...goals, alcohol: 0 })}.`;
+}
+
+/* ---------------------------------------------------------------------------
  * Linked goals.
  *
  * Four goal numbers are shown — calories, protein, carbs, fat — but only the three
@@ -375,9 +431,24 @@ export function stepMacroGoal(goals: Goals, key: MacroKey, sign: 1 | -1): Goals 
   return setMacroGoal(goals, key, current + sign * GOAL_GRAM_STEP);
 }
 
-/** One +/- tap on the calorie goal: +/- GOAL_CALORIE_STEP kcal of the derived total. */
+/**
+ * One +/- tap on the calorie goal: +/- GOAL_CALORIE_STEP kcal of the derived total.
+ *
+ * Each macro gram field accepts up to MAX_INPUT_GRAMS, so the three goals can already
+ * imply more kcal than MAX_GOAL_CALORIES, while splitCalories clamps its target to that
+ * ceiling. Stepping up from above the ceiling would therefore snap the total *down* —
+ * a "+" that lowers the goal, which it did from every state above 8000 kcal. Above the
+ * ceiling "+" does nothing instead, and "-" steps down from the capped total so it
+ * still subtracts rather than snapping sideways.
+ */
 export function stepCalorieGoal(goals: Goals, sign: 1 | -1): Goals {
-  return setCalorieGoal(goals, goalCalories(goals) + sign * GOAL_CALORIE_STEP);
+  const current = goalCalories(goals);
+  if (sign === 1 && current >= MAX_GOAL_CALORIES) return goals;
+  const from = Math.min(current, MAX_GOAL_CALORIES);
+  const next = setCalorieGoal(goals, from + sign * GOAL_CALORIE_STEP);
+  // Whole-gram rounding can land a few kcal under the target. A "+" that reads as a
+  // decrease is worse than one that does nothing.
+  return sign === 1 && goalCalories(next) < current ? goals : next;
 }
 
 /**

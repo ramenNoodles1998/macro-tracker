@@ -7,18 +7,23 @@ import {
   MAX_INPUT_GRAMS,
   STANDARD_DRINK_GRAMS,
   addItem,
+  addedFoodText,
   adjust,
+  adjustedText,
+  amountsText,
   barLabel,
   calorieProgress,
   calories,
   coerceState,
   dayFor,
+  deletedFoodText,
   emptyDay,
   emptyState,
   formatGrams,
   goalCalories,
   goalShares,
   goalText,
+  goalsSavedText,
   localDay,
   macroProgress,
   migrateV1,
@@ -27,6 +32,7 @@ import {
   parseGrams,
   progressFor,
   remainderText,
+  savedFoodText,
   setCalorieGoal,
   setDay,
   setMacroGoal,
@@ -683,5 +689,112 @@ describe("barLabel", () => {
 
   it("keeps a one-decimal total short", () => {
     expect(barLabel("Fat", progressFor(12.3, 55))).toBe("Fat 12.3 of 55 g, 42.7 g left");
+  });
+});
+
+/*
+ * The region above the calorie cap. Each gram field accepts up to MAX_INPUT_GRAMS, so
+ * three macro goals can imply far more than MAX_GOAL_CALORIES while splitCalories
+ * clamps its target to it. Stepping up used to snap the total down to the cap, so "+"
+ * lowered the goal from every state above 8000 kcal.
+ */
+describe("stepCalorieGoal above the calorie cap", () => {
+  const over = g(300, 1200, 300);
+
+  it("the state is reachable: 8700 kcal from three in-range gram fields", () => {
+    expect(goalCalories(over)).toBe(8700);
+    for (const value of [over.protein, over.carbs, over.fat]) {
+      expect(value).toBeLessThanOrEqual(MAX_INPUT_GRAMS);
+    }
+    expect(goalCalories(over)).toBeGreaterThan(MAX_GOAL_CALORIES);
+  });
+
+  it('"+" is a no-op above the cap instead of dropping the goal by 700 kcal', () => {
+    const next = stepCalorieGoal(over, 1);
+    expect(next).toBe(over);
+    expect(next).toEqual(g(300, 1200, 300));
+    expect(goalCalories(next)).toBe(8700);
+  });
+
+  it('"-" still subtracts, stepping down from the capped total', () => {
+    const next = stepCalorieGoal(over, -1);
+    expect(next).toEqual(g(274, 1097, 274));
+    expect(goalCalories(next)).toBe(MAX_GOAL_CALORIES - GOAL_CALORIE_STEP);
+  });
+
+  it('"+" is a no-op at exactly the cap, while "-" moves off it', () => {
+    const atCap = g(2000, 0, 0);
+    expect(goalCalories(atCap)).toBe(MAX_GOAL_CALORIES);
+    expect(stepCalorieGoal(atCap, 1)).toBe(atCap);
+    expect(goalCalories(stepCalorieGoal(atCap, -1))).toBeLessThan(MAX_GOAL_CALORIES);
+  });
+
+  it('"+" never lowers the goal and "-" never raises it, from any reachable state', () => {
+    const states = [
+      g(0, 0, 0),
+      g(1, 1, 1),
+      g(150, 200, 67),
+      g(0, 200, 60),
+      g(1990, 0, 0),
+      g(2000, 0, 0),
+      g(0, 0, 889),
+      g(300, 1200, 300),
+      g(2000, 2000, 2000),
+    ];
+    for (const start of states) {
+      const before = goalCalories(start);
+      expect(goalCalories(stepCalorieGoal(start, 1))).toBeGreaterThanOrEqual(before);
+      expect(goalCalories(stepCalorieGoal(start, -1))).toBeLessThanOrEqual(before);
+    }
+  });
+});
+
+/*
+ * Per-page confirmations. Today's numbers are painted on the Today page, which is
+ * display:none while Add, Foods or Goals is open, so these sentences are the only
+ * feedback those pages have for a successful action.
+ */
+describe("confirmation copy", () => {
+  it("lists the three macros, in order", () => {
+    expect(amountsText(day({ protein: 40, carbs: 55, fat: 12 }))).toBe(
+      "40 g protein, 55 g carbs, 12 g fat",
+    );
+  });
+
+  it("mentions alcohol only when there is some", () => {
+    expect(amountsText(day({ protein: 40, alcohol: 14 }))).toBe(
+      "40 g protein, 0 g carbs, 0 g fat, 14 g alcohol",
+    );
+  });
+
+  it("keeps a one-decimal gram short", () => {
+    expect(amountsText(day({ protein: 12.3 }))).toBe("12.3 g protein, 0 g carbs, 0 g fat");
+  });
+
+  it("names the food that was added and today's new kcal", () => {
+    const item = { id: "1", name: "Chicken bowl", protein: 40, carbs: 55, fat: 12, alcohol: 0 };
+    expect(addedFoodText(item, day({ protein: 40, carbs: 55, fat: 12 }))).toBe(
+      "Added Chicken bowl: 40 g protein, 55 g carbs, 12 g fat. Today 488 kcal.",
+    );
+  });
+
+  it("confirms a saved food and a deleted one", () => {
+    expect(savedFoodText("Oats")).toBe("Saved Oats.");
+    expect(deletedFoodText("Oats")).toBe("Deleted Oats. Today's numbers are unchanged.");
+  });
+
+  it("reads back the number that an Add-page tap changed", () => {
+    expect(adjustedText("protein", day({ protein: 25 }))).toBe("Protein 25 g today. 100 kcal.");
+    expect(adjustedText("alcohol", day({ alcohol: 14 }))).toBe("Alcohol 14 g today. 98 kcal.");
+  });
+
+  it("reads back all four linked goal numbers", () => {
+    expect(goalsSavedText(g(150, 200, 67))).toBe(
+      "Goals saved: 2003 kcal, 150 g protein, 200 g carbs, 67 g fat.",
+    );
+  });
+
+  it("never mentions an alcohol goal, because there is none", () => {
+    expect(goalsSavedText(g(150, 200, 67))).not.toContain("alcohol");
   });
 });

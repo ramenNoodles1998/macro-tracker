@@ -4,19 +4,24 @@ import {
   MACRO_KEYS,
   STANDARD_DRINK_GRAMS,
   addItem,
+  addedFoodText,
   adjust,
+  adjustedText,
   barLabel,
   calorieProgress,
   calories,
   dayFor,
+  deletedFoodText,
   formatGrams,
   goalCalories,
   goalText,
+  goalsSavedText,
   localDay,
   macroProgress,
   parseCalories,
   parseGrams,
   remainderText,
+  savedFoodText,
   setCalorieGoal,
   setDay,
   setMacroGoal,
@@ -50,6 +55,20 @@ const savedForm = el<HTMLFormElement>("saved-form");
 const savedError = el("saved-error");
 const goalsForm = el<HTMLFormElement>("goals-form");
 const goalsError = el("goals-error");
+
+/*
+ * One confirmation line per page. Every number the app keeps is painted on Today, which
+ * is display:none while any other page is open, so an action taken elsewhere used to
+ * leave no trace on screen at all. Each of these is a polite live region, and only the
+ * open page is in the accessibility tree, so they cannot talk over each other.
+ */
+const addStatus = el("add-status");
+const foodsStatus = el("foods-status");
+const goalsStatus = el("goals-status");
+
+function clearStatuses(): void {
+  for (const node of [addStatus, foodsStatus, goalsStatus]) node.textContent = "";
+}
 
 function field(form: HTMLFormElement, name: string): string {
   const value = new FormData(form).get(name);
@@ -95,6 +114,11 @@ function showRoute(route: Route, moveFocus: boolean): void {
     if (name === route) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
+  // A confirmation belongs to the tap that earned it, not to the next visit.
+  clearStatuses();
+  // Repaint the goal fields from state: a rejected entry is the only thing that can put
+  // text in a field that state does not hold, and leaving and returning must clear it.
+  renderGoals();
   if (moveFocus) el(HEADING_OF[route]).focus();
 }
 
@@ -117,6 +141,8 @@ function commitGoals(next: Goals): void {
   saveState(state);
   renderGoals();
   renderTotals();
+  // The bars that moved are on Today, so the Goals page says what landed here.
+  goalsStatus.textContent = goalsSavedText(state.goals);
 }
 
 function savedSummary(item: SavedItem): string {
@@ -144,6 +170,7 @@ function savedRow(item: SavedItem): HTMLLIElement {
   add.addEventListener("click", () => {
     adjustError.textContent = "";
     commit((day) => addItem(day, item));
+    foodsStatus.textContent = addedFoodText(item, dayFor(state, today));
   });
 
   const remove = document.createElement("button");
@@ -157,6 +184,7 @@ function savedRow(item: SavedItem): HTMLLIElement {
     state = { ...state, saved: state.saved.filter((s) => s.id !== item.id) };
     saveState(state);
     renderSaved();
+    foodsStatus.textContent = deletedFoodText(item.name);
     focusAfterDelete(row);
   });
 
@@ -254,16 +282,19 @@ function applyStep(key: AmountKey, sign: 1 | -1): void {
   const input = el<HTMLInputElement>(`${key}-amount`);
   const command = stepCommand(input.value);
   if (command.kind === "empty") {
+    addStatus.textContent = "";
     adjustError.textContent = "Enter grams first.";
     return;
   }
   if (command.kind === "invalid") {
+    addStatus.textContent = "";
     adjustError.textContent = `Enter grams between 0 and 2000 for ${key}.`;
     return;
   }
   adjustError.textContent = "";
   input.value = "";
   commit((day) => adjust(day, key, sign * command.grams));
+  addStatus.textContent = adjustedText(key, dayFor(state, today));
 }
 
 for (const key of AMOUNT_KEYS) {
@@ -274,12 +305,14 @@ for (const key of AMOUNT_KEYS) {
 el("drink-add").addEventListener("click", () => {
   adjustError.textContent = "";
   commit((day) => adjust(day, "alcohol", STANDARD_DRINK_GRAMS));
+  addStatus.textContent = adjustedText("alcohol", dayFor(state, today));
 });
 
 savedForm.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const name = field(savedForm, "name").trim();
   if (name === "") {
+    foodsStatus.textContent = "";
     savedError.textContent = "Give the food a name.";
     return;
   }
@@ -288,6 +321,7 @@ savedForm.addEventListener("submit", (ev) => {
     const raw = field(savedForm, key);
     const grams = raw.trim() === "" ? 0 : parseGrams(raw);
     if (grams === null) {
+      foodsStatus.textContent = "";
       savedError.textContent = `${key} must be grams between 0 and 2000.`;
       return;
     }
@@ -299,6 +333,7 @@ savedForm.addEventListener("submit", (ev) => {
   saveState(state);
   savedForm.reset();
   renderSaved();
+  foodsStatus.textContent = savedFoodText(item.name);
 });
 
 /* ---------------------------------------------------------------------------
@@ -320,13 +355,26 @@ goalsForm.addEventListener("submit", (ev) => {
 const kcalGoalInput = el<HTMLInputElement>("goal-kcal");
 
 kcalGoalInput.addEventListener("input", () => {
-  goalsError.textContent = parseCalories(kcalGoalInput.value) === null ? CALORIE_GOAL_ERROR : "";
+  // A blank field is someone clearing it to retype, not an error. The three macro fields
+  // already suppress it; firing a role="alert" here interrupted that gesture every time.
+  const blank = kcalGoalInput.value.trim() === "";
+  goalsError.textContent = blank || parseCalories(kcalGoalInput.value) !== null ? "" : CALORIE_GOAL_ERROR;
 });
 
 kcalGoalInput.addEventListener("change", () => {
-  const target = parseCalories(kcalGoalInput.value);
+  const raw = kcalGoalInput.value;
+  if (raw.trim() === "") {
+    // Leaving the field empty is neither an error nor a commit: put the stored goal back
+    // rather than leaving a box whose contents disagree with every other number shown.
+    goalsError.textContent = "";
+    kcalGoalInput.value = String(goalCalories(state.goals));
+    return;
+  }
+  const target = parseCalories(raw);
   if (target === null) {
     goalsError.textContent = CALORIE_GOAL_ERROR;
+    goalsStatus.textContent = "";
+    kcalGoalInput.value = String(goalCalories(state.goals));
     return;
   }
   goalsError.textContent = "";
@@ -359,6 +407,10 @@ for (const key of MACRO_KEYS) {
     const grams = raw.trim() === "" ? 0 : parseGrams(raw);
     if (grams === null) {
       goalsError.textContent = macroGoalError(key);
+      goalsStatus.textContent = "";
+      // Put the stored goal back. Leaving "abc" on screen while state holds 150 makes the
+      // four linked numbers disagree, and nothing else repaints this field.
+      input.value = formatGrams(state.goals[key]);
       return;
     }
     goalsError.textContent = "";

@@ -131,10 +131,18 @@
 
         <button id="drink-add" type="button" class="wide">+ 1 standard drink (14 g)</button>
         <p class="error" id="adjust-error" role="alert"></p>
+        <!-- This page's own confirmation. Today's numbers are on another page, which is
+             display:none while this one is open, so without it a tap changes nothing the
+             user can see. Only the open page is in the accessibility tree, so the four
+             per-page polite regions never compete with each other. -->
+        <p class="status" id="add-status" aria-live="polite"></p>
       </section>
 
       <section id="page-foods" class="page" hidden aria-labelledby="saved-heading">
         <h1 class="page-title" id="saved-heading" tabindex="-1">Foods</h1>
+        <!-- Above the list, not below it: a long list scrolls, and a confirmation the
+             user has to scroll to find is no confirmation. -->
+        <p class="status" id="foods-status" aria-live="polite"></p>
         <ul id="saved-list" class="saved"></ul>
         <p class="note" id="saved-empty">Nothing saved yet.</p>
         <!-- Collapsed by default so the list, not the form, owns the first screen. -->
@@ -193,10 +201,11 @@
 
           <p class="error" id="goals-error" role="alert"></p>
         </form>
+        <p class="status" id="goals-status" aria-live="polite"></p>
         <p class="note" id="goals-hint">
-          Calories always come from the macros: 4 kcal per gram of protein and carbs, 9 for fat.
-          Changing calories keeps your macro ratio and rounds to whole grams, so the total can
-          land a few kcal from the number you typed. A goal of 0 is off.
+          Calories always come from the macros. Changing them keeps your ratio and rounds
+          to whole grams, so the total can land a few kcal from the number you typed.
+          A goal of 0 is off.
         </p>
       </section>
     </main>

@@ -252,3 +252,39 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   asserts, so it has real headroom. The ratio is preserved to within 0.002 of the old share, not
   exactly, because each macro is rounded to a whole gram independently — assert a tolerance, not
   `toBeCloseTo(x, 3)`, which is tighter than whole-gram rounding allows.
+
+- 2026-12-06 — Splitting one screen into `hidden` pages silently broke feedback: `commit()` writes
+  only nodes inside `#page-today` and `#page-add`, and `.page[hidden] { display: none }`, so a tap
+  on the Foods page's Add button changed nothing on screen and announced nothing — a second tap
+  double-added the food. The fix is **one status line per page**, each with its own
+  `aria-live="polite"` (`#add-status`, `#foods-status`, `#goals-status`; Today already has `.bars`).
+  That is not a competing-live-region problem precisely because an inactive page carries `hidden`
+  and a hidden node is out of the accessibility tree: `aria-live=` appears 4 times in `index.html`
+  and exactly once per page section, which `tests/markup.test.ts` now pins. Rule for any new page:
+  if an action's only visible result is painted on a different page, that page needs its own status
+  node. Collapse it while empty with `min-height: 0` on `:empty` and **never `display: none`** —
+  a region the screen reader never registered will not announce the text when it arrives.
+- 2026-12-06 — Clamping a *target* inside a setter makes an increment button decrease the value
+  whenever the current value can exceed the clamp. `stepCalorieGoal` fed `goalCalories(g) ± 50`
+  into `splitCalories`, which caps the target at `MAX_GOAL_CALORIES` (8000), but three gram fields
+  each accepting `MAX_INPUT_GRAMS` (2000) can imply 34000 kcal, so from `{300,1200,300}` (8700
+  kcal) **both** buttons returned 8000 and "+" lowered the goal by 700. Guard the direction, not
+  just the range: above the cap "+" returns `goals` untouched, "-" steps down from
+  `min(current, cap)`, and a trailing `sign === 1 && goalCalories(next) < current` check absorbs
+  the whole-gram rounding near the cap. Whenever a function clamps, test the region *outside* the
+  clamp — the existing invariant sweep only reached 2003 kcal, a quarter of the ceiling.
+- 2026-12-06 — Vertical budget, recalculated for the Goals page at 375×667 (still CSS box-model
+  arithmetic; no browser on this machine): a Safari tab shows ≈568px and the fixed tab bar costs
+  `4 + 44 + 4 + 1 = 53px`, so `main`'s `padding-bottom` only needs `3.5rem + 0.5rem` = 64px — the
+  earlier `+ 1rem` reserved 72px and was 19px more than the bar occupies. The expensive part was
+  the layout, not the copy: a `.goal-label` with `grid-column: 1 / -1` costs `19.72 + 6.4` = 26px
+  per row, so moving the label onto the control line (`grid-template-columns: 4.5rem 1fr auto auto
+  auto`) saved 104px across four rows and took the page from 8–28px over to 448px against 568.
+  Copy trims are worth ~20px a line and run out fast; a row-level layout change is where the real
+  height is.
+- 2026-12-06 — Baseline after round 2 on `agent/pages-tabs`: `npm test` is **326 tests in 4 files**
+  (macros 146, markup 114, pwa 46, storage 20), `npm run build` clean, `npm run check:sw` 19/19.
+  Confirmation copy now lives in `src/macros.ts` as pure functions (`amountsText`, `addedFoodText`,
+  `adjustedText`, `goalsSavedText`, …) next to `goalText`/`barLabel`, which is what lets UI strings
+  be unit tested in node with no DOM. Keep new user-facing sentences there, not inlined in
+  `src/main.ts`.

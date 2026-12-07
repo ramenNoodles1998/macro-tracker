@@ -52,13 +52,15 @@ body {
 
 /* max() keeps portrait identical to before: the left/right insets are 0 there, so the
    padding stays 1rem and only the notch (landscape) and the home indicator win.
-   The bottom padding also clears the fixed tab bar (44px target + 8px padding + border). */
+   The bottom padding clears the fixed tab bar, which costs 4 + 44 + 4 + 1 = 53px: 3.5rem
+   (56px) covers it with 8px to spare. Reserving a further 1rem pushed the Goals page
+   past the 568px a Safari tab leaves at 375x667. */
 main {
   max-width: 34rem;
   margin: 0 auto;
   padding-top: max(1rem, env(safe-area-inset-top, 0px));
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
-  padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px) + 1rem);
+  padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px) + 0.5rem);
   padding-left: max(1rem, env(safe-area-inset-left, 0px));
 }
 
@@ -230,6 +232,21 @@ h1 {
   color: var(--over);
 }
 
+/* One confirmation line per page, each its own polite live region. Collapsed to nothing
+   while empty, but never display:none: a region a screen reader cannot see when the page
+   opens is a region it will not announce when the text arrives. --accent is 5.3:1 on
+   white and 9.5:1 on the dark background, and the meaning is in the words, not the hue. */
+.status {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  color: var(--accent);
+  min-height: 1.2em;
+}
+
+.status:empty {
+  min-height: 0;
+}
+
 .adjust-row {
   margin-bottom: 0.6rem;
 }
@@ -258,15 +275,18 @@ h1 {
   min-width: 0;
 }
 
+/* Label, field, unit and both buttons on one line. A label stacked above the control
+   cost 26px per row, and four of those are what pushed the Goals page past an iPhone SE
+   Safari viewport. The label column is a fixed 4.5rem so all four fields line up; the
+   longest label, "Calories", is about 54px at 0.85rem. */
 .goal-row {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: 4.5rem 1fr auto auto auto;
   align-items: center;
   gap: 0.4rem;
 }
 
 .goal-label {
-  grid-column: 1 / -1;
   font-size: 0.85rem;
   color: var(--muted);
 }

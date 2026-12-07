@@ -12,6 +12,9 @@ const REQUIRED_IDS = [
   "kcal-goal",
   "kcal-note",
   "adjust-error",
+  "add-status",
+  "foods-status",
+  "goals-status",
   "drink-add",
   "today-heading",
   "add-heading",
@@ -227,5 +230,72 @@ describe("main.ts routing", () => {
   it("keeps the goals repaint out of commit, so saved-row focus survives a write", () => {
     const commitBody = mainSrc.slice(mainSrc.indexOf("function commit("));
     expect(commitBody.slice(0, commitBody.indexOf("\n}"))).not.toContain("renderGoals()");
+  });
+});
+
+/*
+ * Every number the app keeps is painted on Today. Today is display:none whenever another
+ * page is open, so an action taken on Add, Foods or Goals had no visible or announced
+ * result at all — a tap on Foods looked like nothing, and a second tap double-added the
+ * food. Each page now carries its own polite status line.
+ */
+describe("per-page confirmations", () => {
+  const section = (route: string): string => {
+    const at = html.indexOf(`id="page-${route}"`);
+    expect(at).toBeGreaterThan(-1);
+    return html.slice(at, html.indexOf("</section>", at));
+  };
+
+  it.each([
+    ["add", "add-status"],
+    ["foods", "foods-status"],
+    ["goals", "goals-status"],
+  ])("puts #%s's status line inside its own page", (route, id) => {
+    expect(section(route)).toContain(`id="${id}" aria-live="polite"`);
+  });
+
+  it("gives each page exactly one live region, so none can talk over another", () => {
+    for (const route of ROUTES) expect(count(section(route), 'aria-live="polite"')).toBe(1);
+    expect(count(html, "aria-live=")).toBe(4);
+  });
+
+  it("keeps the status line separate from the error line, which stays assertive", () => {
+    expect(count(html, 'class="status"')).toBe(3);
+    expect(count(html, 'role="alert"')).toBe(3);
+    expect(html).not.toContain('class="status" role="alert"');
+  });
+
+  it("writes a confirmation from every successful action", () => {
+    // The Foods page add button: the P1 this round exists to fix.
+    expect(mainSrc).toContain("foodsStatus.textContent = addedFoodText(");
+    expect(mainSrc).toContain("foodsStatus.textContent = savedFoodText(");
+    expect(mainSrc).toContain("foodsStatus.textContent = deletedFoodText(");
+    expect(mainSrc).toContain("addStatus.textContent = adjustedText(");
+    expect(mainSrc).toContain("goalsStatus.textContent = goalsSavedText(");
+  });
+
+  it("clears last page's confirmation on a route change", () => {
+    const body = mainSrc.slice(mainSrc.indexOf("function showRoute("));
+    expect(body.slice(0, body.indexOf("\n}"))).toContain("clearStatuses()");
+  });
+});
+
+describe("the goals page never shows a number state does not hold", () => {
+  it("repaints the fields from state on a route change", () => {
+    const body = mainSrc.slice(mainSrc.indexOf("function showRoute("));
+    expect(body.slice(0, body.indexOf("\n}"))).toContain("renderGoals()");
+  });
+
+  it("puts the stored goal back when an entry is rejected", () => {
+    // Both reject branches restore the field; "abc" must not survive a blur.
+    expect(mainSrc).toContain("input.value = formatGrams(state.goals[key]);");
+    expect(count(mainSrc, "kcalGoalInput.value = String(goalCalories(state.goals));")).toBe(3);
+  });
+
+  it("treats a blank calorie field the way the macro fields treat a blank", () => {
+    const handler = mainSrc.slice(mainSrc.indexOf('kcalGoalInput.addEventListener("input"'));
+    const body = handler.slice(0, handler.indexOf("});"));
+    expect(body).toContain('kcalGoalInput.value.trim() === ""');
+    expect(body).toContain("blank ||");
   });
 });
