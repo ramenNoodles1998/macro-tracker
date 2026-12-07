@@ -30,6 +30,12 @@ import {
   setCalorieGoal,
   setDayData,
   setMacroGoalAnchored,
+  goalsFromSplit,
+  moveSplitHandle,
+  nearestSplitHandle,
+  splitHandles,
+  splitPercents,
+  type SplitHandles,
   sumLog,
   type AmountKey,
   type AppState,
@@ -342,8 +348,8 @@ function renderGoals(): void {
   writeGoalField("goal-kcal-slider", String(goalCalories(state.goals)));
   for (const key of MACRO_KEYS) {
     writeGoalField(`goal-${key}`, formatGrams(state.goals[key]));
-    writeGoalField(`goal-${key}-slider`, String(state.goals[key]));
   }
+  renderSplit(splitDrag?.handles ?? splitHandles(state.goals));
 }
 
 function writeGoalField(id: string, value: string): void {
@@ -501,7 +507,6 @@ kcalGoalSlider.addEventListener("pointerdown", endDrag);
 
 for (const key of MACRO_KEYS) {
   const input = el<HTMLInputElement>(`goal-${key}`);
-  const slider = el<HTMLInputElement>(`goal-${key}-slider`);
 
   input.addEventListener("input", () => {
     const blank = input.value.trim() === "";
@@ -524,12 +529,97 @@ for (const key of MACRO_KEYS) {
     input.value = formatGrams(state.goals[key]);
   });
 
-  slider.addEventListener("input", () => {
-    goalsError.textContent = "";
-    commitGoals(setMacroGoalAnchored(fromDragBase(), key, Number(slider.value)));
+}
+
+/* ---------------------------------------------------------------------------
+ * Split bar. Calories are fixed at their value when a drag starts; every move is computed
+ * from that, so the bar never drifts and calories do not wobble while you drag.
+ * ------------------------------------------------------------------------ */
+
+const splitBar = el<HTMLDivElement>("split");
+const splitHandleEls = { a: el<HTMLDivElement>("split-a"), b: el<HTMLDivElement>("split-b") };
+
+/** Set while a finger or the keyboard is moving a divider. */
+let splitDrag: { which: "a" | "b"; kcal: number; handles: SplitHandles } | null = null;
+
+function renderSplit(h: SplitHandles): void {
+  const pct = splitPercents(h);
+  for (const key of MACRO_KEYS) {
+    el<HTMLDivElement>(`seg-${key}`).style.flexBasis = `${pct[key]}%`;
+    el<HTMLDivElement>(`seg-${key}`).style.flexGrow = "0";
+    el<HTMLSpanElement>(`goal-${key}-pct`).textContent = `g · ${pct[key]}%`;
+  }
+  const text = `Protein ${pct.protein}%, carbs ${pct.carbs}%, fat ${pct.fat}%`;
+  for (const which of ["a", "b"] as const) {
+    const handle = splitHandleEls[which];
+    handle.style.left = `${h[which]}%`;
+    handle.setAttribute("aria-valuenow", String(h[which]));
+    handle.setAttribute("aria-valuetext", text);
+  }
+  const off = goalCalories(state.goals) === 0 && splitDrag === null;
+  splitBar.classList.toggle("is-off", off);
+  for (const which of ["a", "b"] as const) splitHandleEls[which].setAttribute("aria-disabled", String(off));
+}
+
+function moveSplit(which: "a" | "b", pct: number): void {
+  if (splitDrag === null) {
+    const kcal = goalCalories(state.goals);
+    if (kcal === 0) {
+      goalsError.textContent = "Set a calorie goal first, then drag the split.";
+      return;
+    }
+    splitDrag = { which, kcal, handles: splitHandles(state.goals) };
+  }
+  goalsError.textContent = "";
+  splitDrag.handles = moveSplitHandle(splitDrag.handles, which, pct);
+  commitGoals(goalsFromSplit(splitDrag.kcal, splitDrag.handles));
+}
+
+function endSplit(): void {
+  splitDrag = null;
+  renderGoals();
+}
+
+const pctAt = (clientX: number): number => {
+  const box = splitBar.getBoundingClientRect();
+  return box.width > 0 ? ((clientX - box.left) / box.width) * 100 : 0;
+};
+
+splitBar.addEventListener("pointerdown", (ev) => {
+  ev.preventDefault();
+  const pct = pctAt(ev.clientX);
+  const which = nearestSplitHandle(splitHandles(state.goals), pct);
+  splitBar.setPointerCapture(ev.pointerId);
+  splitHandleEls[which].focus({ preventScroll: true });
+  moveSplit(which, pct);
+});
+
+splitBar.addEventListener("pointermove", (ev) => {
+  if (splitDrag === null || !splitBar.hasPointerCapture(ev.pointerId)) return;
+  moveSplit(splitDrag.which, pctAt(ev.clientX));
+});
+
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+  splitBar.addEventListener(type, () => {
+    if (splitDrag !== null) endSplit();
   });
-  slider.addEventListener("change", endDrag);
-  slider.addEventListener("pointerdown", endDrag);
+}
+
+for (const which of ["a", "b"] as const) {
+  splitHandleEls[which].addEventListener("keydown", (ev) => {
+    const now = splitHandles(state.goals)[which];
+    const step: Record<string, number> = {
+      ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -5, PageUp: 5,
+    };
+    let target: number | null = null;
+    if (ev.key in step) target = now + (step[ev.key] ?? 0);
+    else if (ev.key === "Home") target = 0;
+    else if (ev.key === "End") target = 100;
+    if (target === null) return;
+    ev.preventDefault();
+    moveSplit(which, target);
+    endSplit();
+  });
 }
 
 /** Rolls the numbers over at local midnight while the page stays open. */

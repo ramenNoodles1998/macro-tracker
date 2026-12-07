@@ -750,3 +750,51 @@ export function migrateV2(raw: unknown): AppState {
   coerceSavedAndGoals(src, state);
   return state;
 }
+
+/* ---------------------------------------------------------------------------
+ * Macro split bar. Calories say how much; the split says how it divides.
+ * The bar has two dividers at whole percents: protein | carbs at `a`, carbs | fat at `b`.
+ * ------------------------------------------------------------------------ */
+
+/** Divider positions in whole percents, 0 <= a <= b <= 100. */
+export interface SplitHandles {
+  a: number;
+  b: number;
+}
+
+const clampPct = (n: number): number => Math.max(0, Math.min(100, Math.round(Number.isFinite(n) ? n : 0)));
+
+/** Where the two dividers sit for the given goals (the default split when goals are empty). */
+export function splitHandles(goals: Goals): SplitHandles {
+  const s = goalShares(goals);
+  const a = clampPct(s.protein * 100);
+  return { a, b: Math.max(a, clampPct((s.protein + s.carbs) * 100)) };
+}
+
+/** Whole-percent shares the dividers describe. They always add to 100. */
+export function splitPercents(h: SplitHandles): Record<MacroKey, number> {
+  const a = clampPct(h.a);
+  const b = Math.max(a, clampPct(h.b));
+  return { protein: a, carbs: b - a, fat: 100 - b };
+}
+
+/** Moves one divider to `pct`. A divider can meet the other but never cross it. */
+export function moveSplitHandle(h: SplitHandles, which: "a" | "b", pct: number): SplitHandles {
+  const p = clampPct(pct);
+  return which === "a" ? { a: Math.min(p, h.b), b: h.b } : { a: h.a, b: Math.max(p, h.a) };
+}
+
+/** Which divider a touch at `pct` grabs: the nearer one, or by side when they overlap. */
+export function nearestSplitHandle(h: SplitHandles, pct: number): "a" | "b" {
+  if (h.a === h.b) return pct <= h.a ? "a" : "b";
+  return Math.abs(pct - h.a) <= Math.abs(pct - h.b) ? "a" : "b";
+}
+
+/**
+ * Goals for `kcal` calories divided by the dividers. Calories are the caller's fixed target
+ * (the value when the drag began), so a drag never drifts.
+ */
+export function goalsFromSplit(kcal: number, h: SplitHandles): Goals {
+  const pct = splitPercents(h);
+  return splitCalories({ protein: pct.protein / 100, carbs: pct.carbs / 100, fat: pct.fat / 100 }, kcal);
+}
