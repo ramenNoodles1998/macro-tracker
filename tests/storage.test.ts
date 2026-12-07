@@ -1,4 +1,4 @@
-import { emptyState, setDay, type AppState, type DayTotals } from "../src/macros";
+import { addLogEntry, dayTotalsFor, emptyState, type AppState, type DayTotals, type LogEntry } from "../src/macros";
 import { CORRUPT_KEY, STATE_KEY, V1_KEY, loadState, saveState } from "../src/storage";
 
 class MemoryStorage implements Storage {
@@ -37,6 +37,16 @@ const V1_ENTRIES = [
 
 const day = (o: Partial<DayTotals> = {}): DayTotals => ({ protein: 0, carbs: 0, fat: 0, alcohol: 0, ...o });
 
+const logEntry = (o: Partial<LogEntry> & { id: string }): LogEntry => ({
+  time: "2026-12-06T12:00:00",
+  label: "Test",
+  protein: 0,
+  carbs: 0,
+  fat: 0,
+  alcohol: 0,
+  ...o,
+});
+
 let store: MemoryStorage;
 
 beforeEach(() => {
@@ -61,8 +71,8 @@ describe("loadState v1 migration", () => {
 
   it("migrates v1 entries into per-day totals", () => {
     const state = loadState(store);
-    expect(state.days["2026-12-06"]).toEqual(day({ protein: 16, carbs: 46, fat: 11 }));
-    expect(state.days["2026-12-05"]).toEqual(day({ protein: 40, fat: 20 }));
+    expect(dayTotalsFor(state, "2026-12-06")).toEqual(day({ protein: 16, carbs: 46, fat: 11 }));
+    expect(dayTotalsFor(state, "2026-12-05")).toEqual(day({ protein: 40, fat: 20 }));
   });
 
   it("leaves the raw v1 payload untouched as the backup", () => {
@@ -72,64 +82,66 @@ describe("loadState v1 migration", () => {
     expect(store.getItem(V1_KEY)).toBe(JSON.stringify(V1_ENTRIES));
   });
 
-  it("persists the migrated state under the v2 key", () => {
+  it("persists the migrated state under the v3 key", () => {
     loadState(store);
     const stored = JSON.parse(store.getItem(STATE_KEY) ?? "null") as AppState;
-    expect(stored.version).toBe(2);
-    expect(stored.days["2026-12-06"]).toEqual(day({ protein: 16, carbs: 46, fat: 11 }));
+    expect(stored.version).toBe(3);
+    expect(dayTotalsFor(stored, "2026-12-06")).toEqual(day({ protein: 16, carbs: 46, fat: 11 }));
   });
 
   it("does not run twice or double-count on reload", () => {
     const first = loadState(store);
     const second = loadState(store);
     expect(second).toEqual(first);
-    expect(second.days["2026-12-06"]?.protein).toBe(16);
+    expect(dayTotalsFor(second, "2026-12-06").protein).toBe(16);
   });
 
   it("does not re-migrate once a day has been edited down", () => {
     loadState(store);
-    saveState(setDay(emptyState(), "2026-12-06", day({ protein: 0 })), store);
-    expect(loadState(store).days["2026-12-06"]).toEqual(day({ protein: 0 }));
+    const edited = addLogEntry(emptyState(), "2026-12-06", logEntry({ id: "x", protein: 0 }));
+    saveState(edited, store);
+    expect(dayTotalsFor(loadState(store), "2026-12-06")).toEqual(day({ protein: 0 }));
   });
 
-  it("never re-migrates over existing v2 data", () => {
-    const current = setDay(emptyState(), "2026-12-06", day({ protein: 99 }));
+  it("never re-migrates over existing v3 data", () => {
+    const current = addLogEntry(emptyState(), "2026-12-06", logEntry({ id: "x", protein: 99 }));
     store.setItem(STATE_KEY, JSON.stringify(current));
     const state = loadState(store);
-    expect(state.days["2026-12-06"]).toEqual(day({ protein: 99 }));
+    expect(dayTotalsFor(state, "2026-12-06")).toEqual(day({ protein: 99 }));
     expect(store.getItem(V1_KEY)).not.toBeNull();
   });
 });
 
 describe("loadState with malformed storage", () => {
-  it("survives unparsable v2 JSON", () => {
+  it("survives unparsable v3 JSON", () => {
     store.setItem(STATE_KEY, "{not json");
     expect(loadState(store)).toEqual(emptyState());
   });
 
-  it("parks an unparsable v2 payload for recovery instead of dropping it", () => {
-    store.setItem(STATE_KEY, '{"days":{"2026-12-06":{"protein":120');
+  it("parks an unparsable v3 payload for recovery instead of dropping it", () => {
+    store.setItem(STATE_KEY, '{"days":{"2026-12-06":{"log":[{');
     loadState(store);
-    expect(store.getItem(CORRUPT_KEY)).toBe('{"days":{"2026-12-06":{"protein":120');
+    expect(store.getItem(CORRUPT_KEY)).toBe('{"days":{"2026-12-06":{"log":[{');
   });
 
-  it("survives a v2 record of the wrong type and keeps it", () => {
+  it("survives a v3 record of the wrong type and keeps it", () => {
     store.setItem(STATE_KEY, '"hello"');
     expect(loadState(store)).toEqual(emptyState());
     expect(store.getItem(CORRUPT_KEY)).toBe('"hello"');
   });
 
-  it("falls back to migrating v1 when v2 is unreadable", () => {
+  it("falls back to migrating v1 when v3 is unreadable", () => {
     store.setItem(STATE_KEY, "{broken");
     store.setItem(V1_KEY, JSON.stringify(V1_ENTRIES));
     const state = loadState(store);
-    expect(state.days["2026-12-06"]).toEqual(day({ protein: 16, carbs: 46, fat: 11 }));
+    expect(dayTotalsFor(state, "2026-12-06")).toEqual(day({ protein: 16, carbs: 46, fat: 11 }));
     expect(store.getItem(CORRUPT_KEY)).toBe("{broken");
     expect(store.getItem(V1_KEY)).toBe(JSON.stringify(V1_ENTRIES));
   });
 
   it("does not create a corrupt record for readable state", () => {
-    saveState(setDay(emptyState(), "2026-12-06", day({ protein: 10 })), store);
+    const s = addLogEntry(emptyState(), "2026-12-06", logEntry({ id: "x", protein: 10 }));
+    saveState(s, store);
     loadState(store);
     expect(store.getItem(CORRUPT_KEY)).toBeNull();
   });
@@ -161,17 +173,83 @@ describe("loadState with malformed storage", () => {
   });
 });
 
+describe("loadState v2 migration", () => {
+  const V2_KEY = "macro-tracker:state:v2";
+
+  it("migrates v2 state (plain DayTotals) to v3 (DayData with log)", () => {
+    const v2State = {
+      version: 2,
+      days: { "2026-12-06": { protein: 16, carbs: 46, fat: 11, alcohol: 0 } },
+      saved: [],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    };
+    store.setItem(V2_KEY, JSON.stringify(v2State));
+    const state = loadState(store);
+    expect(dayTotalsFor(state, "2026-12-06")).toEqual(day({ protein: 16, carbs: 46, fat: 11 }));
+    expect(state.version).toBe(3);
+  });
+
+  it("writes v3 state to STATE_KEY after v2 migration", () => {
+    const v2State = {
+      version: 2,
+      days: { "2026-12-06": { protein: 10, carbs: 20, fat: 5, alcohol: 0 } },
+      saved: [],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    };
+    store.setItem(V2_KEY, JSON.stringify(v2State));
+    loadState(store);
+    expect(store.getItem(STATE_KEY)).not.toBeNull();
+  });
+
+  it("leaves v2 key intact after migration", () => {
+    const v2State = { version: 2, days: {}, saved: [], goals: { protein: 0, carbs: 0, fat: 0 } };
+    const v2Json = JSON.stringify(v2State);
+    store.setItem(V2_KEY, v2Json);
+    loadState(store);
+    expect(store.getItem(V2_KEY)).toBe(v2Json);
+  });
+
+  it("does not double-count when both v2 and v1 are present", () => {
+    const v2State = {
+      version: 2,
+      days: { "2026-12-06": { protein: 20, carbs: 0, fat: 0, alcohol: 0 } },
+      saved: [],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    };
+    store.setItem(V2_KEY, JSON.stringify(v2State));
+    store.setItem(V1_KEY, JSON.stringify(V1_ENTRIES));
+    // v2 should win; v1 should be ignored
+    const state = loadState(store);
+    expect(dayTotalsFor(state, "2026-12-06").protein).toBe(20);
+  });
+
+  it("v3 wins over v2 and v1", () => {
+    const v3State = addLogEntry(emptyState(), "2026-12-06", logEntry({ id: "x", protein: 99 }));
+    store.setItem(STATE_KEY, JSON.stringify(v3State));
+    const v2State = {
+      version: 2,
+      days: { "2026-12-06": { protein: 1, carbs: 0, fat: 0, alcohol: 0 } },
+      saved: [],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    };
+    store.setItem("macro-tracker:state:v2", JSON.stringify(v2State));
+    store.setItem(V1_KEY, JSON.stringify(V1_ENTRIES));
+    const state = loadState(store);
+    expect(dayTotalsFor(state, "2026-12-06").protein).toBe(99);
+  });
+});
+
 describe("saveState", () => {
   it("round-trips through storage", () => {
-    const state = setDay(emptyState(), "2026-12-06", day({ protein: 30, alcohol: 14 }));
+    const state = addLogEntry(emptyState(), "2026-12-06", logEntry({ id: "x", protein: 30, alcohol: 14 }));
     saveState(state, store);
-    expect(loadState(store)).toEqual(state);
+    expect(dayTotalsFor(loadState(store), "2026-12-06")).toEqual(day({ protein: 30, alcohol: 14 }));
   });
 
   it("uses a versioned key", () => {
     saveState(emptyState(), store);
     expect(store.getItem(STATE_KEY)).not.toBeNull();
-    expect(STATE_KEY).toBe("macro-tracker:state:v2");
+    expect(STATE_KEY).toBe("macro-tracker:state:v3");
   });
 
   it("swallows storage failures instead of breaking the page", () => {

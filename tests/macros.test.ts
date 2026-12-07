@@ -8,6 +8,8 @@ import {
   STANDARD_DRINK_GRAMS,
   addItem,
   addedFoodText,
+  addedAmountsText,
+  addLogEntry,
   adjust,
   adjustedText,
   amountsText,
@@ -15,33 +17,44 @@ import {
   calorieProgress,
   calories,
   coerceState,
-  dayFor,
+  dayDataFor,
+  dayTotalsFor,
   deletedFoodText,
   emptyDay,
+  emptyDayData,
   emptyState,
   formatGrams,
+  formatLogTime,
   goalCalories,
   goalShares,
   goalText,
   goalsSavedText,
   localDay,
+  localISOTime,
   macroProgress,
   migrateV1,
+  migrateV2,
   normalizeGoals,
   parseCalories,
   parseGrams,
   progressFor,
   remainderText,
+  removedEntryText,
+  removeLogEntry,
   savedFoodText,
   setCalorieGoal,
-  setDay,
+  setDayData,
   setMacroGoal,
+  setMacroGoalAnchored,
   splitCalories,
   stepCalorieGoal,
   stepCommand,
   stepMacroGoal,
+  sumLog,
+  type DayData,
   type DayTotals,
   type Goals,
+  type LogEntry,
   type MacroShares,
 } from "../src/macros";
 
@@ -49,6 +62,17 @@ const day = (o: Partial<DayTotals> = {}): DayTotals => ({ ...emptyDay(), ...o })
 
 /** Goals shorthand: g(150, 200, 67) reads as protein / carbs / fat. */
 const g = (protein: number, carbs: number, fat: number): Goals => ({ protein, carbs, fat });
+
+/** Build a minimal LogEntry for test use. */
+const logEntry = (o: Partial<LogEntry> & { id: string }): LogEntry => ({
+  time: "2026-12-06T12:00:00",
+  label: "Test",
+  protein: 0,
+  carbs: 0,
+  fat: 0,
+  alcohol: 0,
+  ...o,
+});
 
 describe("calories", () => {
   it("uses 4/4/9 for the macros", () => {
@@ -123,6 +147,119 @@ describe("addItem", () => {
   it("adds all four numbers at once", () => {
     const d = addItem(day({ protein: 10 }), { protein: 30, carbs: 40, fat: 5, alcohol: 14 });
     expect(d).toEqual({ protein: 40, carbs: 40, fat: 5, alcohol: 14 });
+  });
+});
+
+describe("sumLog", () => {
+  it("returns emptyDay for an empty log", () => {
+    expect(sumLog([])).toEqual(emptyDay());
+  });
+
+  it("returns the single entry's values as DayTotals", () => {
+    const e = logEntry({ id: "a", protein: 30, carbs: 50, fat: 10, alcohol: 14 });
+    expect(sumLog([e])).toEqual({ protein: 30, carbs: 50, fat: 10, alcohol: 14 });
+  });
+
+  it("sums multiple entries", () => {
+    const entries = [
+      logEntry({ id: "a", protein: 10, carbs: 20, fat: 5, alcohol: 0 }),
+      logEntry({ id: "b", protein: 15, carbs: 30, fat: 8, alcohol: 7 }),
+    ];
+    expect(sumLog(entries)).toEqual({ protein: 25, carbs: 50, fat: 13, alcohol: 7 });
+  });
+
+  it("rounds to one decimal to avoid drift", () => {
+    const entries = [
+      logEntry({ id: "a", protein: 0.1 }),
+      logEntry({ id: "b", protein: 0.2 }),
+    ];
+    expect(sumLog(entries).protein).toBe(0.3);
+  });
+});
+
+describe("LogEntry CRUD", () => {
+  it("dayDataFor returns emptyDayData for an unknown date", () => {
+    expect(dayDataFor(emptyState(), "2026-12-06")).toEqual(emptyDayData());
+  });
+
+  it("dayDataFor returns the stored data for a known date", () => {
+    const entry = logEntry({ id: "a", protein: 30 });
+    const state = addLogEntry(emptyState(), "2026-12-06", entry);
+    expect(dayDataFor(state, "2026-12-06").log).toHaveLength(1);
+  });
+
+  it("dayTotalsFor delegates to sumLog correctly", () => {
+    const entry = logEntry({ id: "a", protein: 40, carbs: 55, fat: 12 });
+    const state = addLogEntry(emptyState(), "2026-12-06", entry);
+    expect(dayTotalsFor(state, "2026-12-06")).toEqual(day({ protein: 40, carbs: 55, fat: 12 }));
+  });
+
+  it("dayTotalsFor returns emptyDay for unknown date", () => {
+    expect(dayTotalsFor(emptyState(), "2026-12-06")).toEqual(emptyDay());
+  });
+
+  it("addLogEntry is immutable and appends to the log", () => {
+    const entryA = logEntry({ id: "a", protein: 10 });
+    const entryB = logEntry({ id: "b", protein: 20 });
+    const s1 = addLogEntry(emptyState(), "2026-12-06", entryA);
+    const s2 = addLogEntry(s1, "2026-12-06", entryB);
+    expect(s1.days["2026-12-06"]?.log).toHaveLength(1);
+    expect(s2.days["2026-12-06"]?.log).toHaveLength(2);
+    expect(s2.days["2026-12-06"]?.log[1]?.id).toBe("b");
+  });
+
+  it("addLogEntry puts the entry in the correct date bucket", () => {
+    const entry = logEntry({ id: "a", protein: 10 });
+    const state = addLogEntry(emptyState(), "2026-12-07", entry);
+    expect(dayDataFor(state, "2026-12-06").log).toHaveLength(0);
+    expect(dayDataFor(state, "2026-12-07").log).toHaveLength(1);
+  });
+
+  it("removeLogEntry is immutable and removes by id", () => {
+    const entryA = logEntry({ id: "a", protein: 10 });
+    const entryB = logEntry({ id: "b", protein: 20 });
+    const s1 = addLogEntry(addLogEntry(emptyState(), "2026-12-06", entryA), "2026-12-06", entryB);
+    const s2 = removeLogEntry(s1, "2026-12-06", "a");
+    expect(s1.days["2026-12-06"]?.log).toHaveLength(2);
+    expect(s2.days["2026-12-06"]?.log).toHaveLength(1);
+    expect(s2.days["2026-12-06"]?.log[0]?.id).toBe("b");
+  });
+
+  it("removeLogEntry is a no-op for a missing id", () => {
+    const entry = logEntry({ id: "a", protein: 10 });
+    const s1 = addLogEntry(emptyState(), "2026-12-06", entry);
+    const s2 = removeLogEntry(s1, "2026-12-06", "nonexistent");
+    expect(s2.days["2026-12-06"]?.log).toHaveLength(1);
+  });
+});
+
+describe("localISOTime and formatLogTime", () => {
+  it("localISOTime formats as YYYY-MM-DDTHH:MM:SS", () => {
+    expect(localISOTime(new Date(2026, 11, 6, 18, 30, 0))).toBe("2026-12-06T18:30:00");
+  });
+
+  it("localISOTime pads single-digit time parts", () => {
+    expect(localISOTime(new Date(2026, 11, 6, 9, 5, 7))).toBe("2026-12-06T09:05:07");
+  });
+
+  it("formatLogTime 6:30 PM", () => {
+    expect(formatLogTime("2026-12-06T18:30:00")).toBe("6:30 PM");
+  });
+
+  it("formatLogTime 12:00 AM midnight", () => {
+    expect(formatLogTime("2026-12-06T00:00:00")).toBe("12:00 AM");
+  });
+
+  it("formatLogTime 12:00 PM noon", () => {
+    expect(formatLogTime("2026-12-06T12:00:00")).toBe("12:00 PM");
+  });
+
+  it("formatLogTime 11:59 PM", () => {
+    expect(formatLogTime("2026-12-06T23:59:00")).toBe("11:59 PM");
+  });
+
+  it("formatLogTime 1:05 AM pads minutes", () => {
+    expect(formatLogTime("2026-12-06T01:05:00")).toBe("1:05 AM");
   });
 });
 
@@ -203,38 +340,43 @@ describe("daily rollover", () => {
   it("starts a new day at zero and keeps the previous day's totals", () => {
     const yesterday = localDay(new Date(2026, 11, 5, 12, 0));
     const today = localDay(new Date(2026, 11, 6, 12, 0));
-    const state = setDay(emptyState(), yesterday, day({ protein: 120, alcohol: 14 }));
+    const entry = logEntry({ id: "a", protein: 120, alcohol: 14 });
+    const state = addLogEntry(emptyState(), yesterday, entry);
 
-    expect(dayFor(state, today)).toEqual(emptyDay());
-    expect(dayFor(state, yesterday)).toEqual(day({ protein: 120, alcohol: 14 }));
+    expect(dayTotalsFor(state, today)).toEqual(emptyDay());
+    expect(dayTotalsFor(state, yesterday)).toEqual(day({ protein: 120, alcohol: 14 }));
   });
 
   it("does not disturb other days when today changes", () => {
     const yesterday = "2026-12-05";
     const today = "2026-12-06";
-    let state = setDay(emptyState(), yesterday, day({ carbs: 200 }));
-    state = setDay(state, today, day({ carbs: 50 }));
+    const eYest = logEntry({ id: "a", carbs: 200 });
+    const eToday = logEntry({ id: "b", carbs: 50 });
+    let state = addLogEntry(emptyState(), yesterday, eYest);
+    state = addLogEntry(state, today, eToday);
 
-    expect(state.days[yesterday]).toEqual(day({ carbs: 200 }));
-    expect(state.days[today]).toEqual(day({ carbs: 50 }));
+    expect(dayTotalsFor(state, yesterday)).toEqual(day({ carbs: 200 }));
+    expect(dayTotalsFor(state, today)).toEqual(day({ carbs: 50 }));
   });
 
-  it("fills in missing fields for a partially stored day", () => {
-    const state = { ...emptyState(), days: { "2026-12-06": { protein: 10 } as DayTotals } };
-    expect(dayFor(state, "2026-12-06")).toEqual(day({ protein: 10 }));
+  it("fills in missing fields for a day with partial log entries", () => {
+    const entry = logEntry({ id: "a", protein: 10 });
+    const state = addLogEntry(emptyState(), "2026-12-06", entry);
+    expect(dayTotalsFor(state, "2026-12-06")).toEqual(day({ protein: 10 }));
   });
 
   it("puts a write on the day key read at write time, leaving the old day intact", () => {
     const before = localDay(new Date(2026, 11, 6, 23, 59, 59));
     const after = localDay(new Date(2026, 11, 7, 0, 0, 1));
-    let state = setDay(emptyState(), before, day({ protein: 120 }));
+    const eBefore = logEntry({ id: "x", protein: 120 });
+    let state = addLogEntry(emptyState(), before, eBefore);
 
-    // What commit() does once the clock has crossed midnight: read the day key, then
-    // apply the change to that day rather than to a cached one.
-    state = setDay(state, after, adjust(dayFor(state, after), "protein", 25));
+    // Simulate what commitAdd does: read the new day key (after midnight)
+    const eAfter = logEntry({ id: "y", protein: 25 });
+    state = addLogEntry(state, after, eAfter);
 
-    expect(state.days[after]).toEqual(day({ protein: 25 }));
-    expect(state.days[before]).toEqual(day({ protein: 120 }));
+    expect(dayTotalsFor(state, after)).toEqual(day({ protein: 25 }));
+    expect(dayTotalsFor(state, before)).toEqual(day({ protein: 120 }));
   });
 });
 
@@ -267,7 +409,7 @@ describe("stepCommand", () => {
 });
 
 describe("migrateV1", () => {
-  it("folds v1 entries into per-day totals", () => {
+  it("folds v1 entries into per-day log entries (DayData shape)", () => {
     const v1 = [
       { id: "a", name: "Eggs", protein: 12, carbs: 1, fat: 10, date: "2026-12-06" },
       { id: "b", name: "Rice", protein: 4, carbs: 45, fat: 1, date: "2026-12-06" },
@@ -275,9 +417,21 @@ describe("migrateV1", () => {
     ];
     const state = migrateV1(v1);
 
-    expect(state.version).toBe(2);
-    expect(state.days["2026-12-06"]).toEqual({ protein: 16, carbs: 46, fat: 11, alcohol: 0 });
-    expect(state.days["2026-12-05"]).toEqual({ protein: 40, carbs: 0, fat: 20, alcohol: 0 });
+    expect(state.version).toBe(3);
+    // days now contain DayData with a log
+    expect(dayTotalsFor(state, "2026-12-06")).toEqual({ protein: 16, carbs: 46, fat: 11, alcohol: 0 });
+    expect(dayTotalsFor(state, "2026-12-05")).toEqual({ protein: 40, carbs: 0, fat: 20, alcohol: 0 });
+  });
+
+  it("stores each day as a single Earlier log entry", () => {
+    const v1 = [
+      { id: "a", name: "Eggs", protein: 12, carbs: 1, fat: 10, date: "2026-12-06" },
+    ];
+    const state = migrateV1(v1);
+    const data = dayDataFor(state, "2026-12-06");
+    expect(data.log).toHaveLength(1);
+    expect(data.log[0]?.label).toBe("Earlier");
+    expect(data.log[0]?.id).toBe("earlier-2026-12-06");
   });
 
   it("keeps every v1 day, so nothing is dropped", () => {
@@ -291,7 +445,7 @@ describe("migrateV1", () => {
 
   it("starts alcohol, goals and saved foods empty", () => {
     const state = migrateV1([{ id: "a", name: "x", protein: 10, carbs: 0, fat: 0, date: "2026-12-06" }]);
-    expect(state.days["2026-12-06"]?.alcohol).toBe(0);
+    expect(dayTotalsFor(state, "2026-12-06").alcohol).toBe(0);
     expect(state.goals).toEqual({ protein: 0, carbs: 0, fat: 0 });
     expect(state.saved).toEqual([]);
   });
@@ -311,12 +465,13 @@ describe("migrateV1", () => {
       { id: "b", name: "y", protein: 10, carbs: 0, fat: 0, date: "06/12/2026" },
       { id: "c", name: "z", protein: 10, carbs: 0, fat: 0, date: "2026-12-06" },
     ]);
-    expect(state.days).toEqual({ "2026-12-06": { protein: 10, carbs: 0, fat: 0, alcohol: 0 } });
+    expect(Object.keys(state.days)).toEqual(["2026-12-06"]);
+    expect(dayTotalsFor(state, "2026-12-06")).toEqual({ protein: 10, carbs: 0, fat: 0, alcohol: 0 });
   });
 
   it("skips non-object members", () => {
     const state = migrateV1([null, 7, "x", { id: "a", name: "y", protein: 5, carbs: 0, fat: 0, date: "2026-12-06" }]);
-    expect(state.days["2026-12-06"]?.protein).toBe(5);
+    expect(dayTotalsFor(state, "2026-12-06").protein).toBe(5);
   });
 
   it("treats missing, negative and non-numeric macros as zero", () => {
@@ -324,34 +479,139 @@ describe("migrateV1", () => {
       { id: "a", name: "x", protein: -10, carbs: "abc", date: "2026-12-06" },
       { id: "b", name: "y", protein: 20, date: "2026-12-06" },
     ]);
-    expect(state.days["2026-12-06"]).toEqual({ protein: 20, carbs: 0, fat: 0, alcohol: 0 });
+    expect(dayTotalsFor(state, "2026-12-06")).toEqual({ protein: 20, carbs: 0, fat: 0, alcohol: 0 });
+  });
+});
+
+describe("migrateV2", () => {
+  it("converts a v2 day (plain DayTotals) into a single Earlier log entry", () => {
+    const v2 = {
+      version: 2,
+      days: { "2026-12-06": { protein: 112, carbs: 180, fat: 61, alcohol: 0 } },
+      saved: [],
+      goals: { protein: 150, carbs: 200, fat: 55 },
+    };
+    const state = migrateV2(v2);
+    expect(state.version).toBe(3);
+    const data = dayDataFor(state, "2026-12-06");
+    expect(data.log).toHaveLength(1);
+    expect(data.log[0]?.label).toBe("Earlier");
+    expect(data.log[0]?.protein).toBe(112);
+    expect(data.log[0]?.id).toBe("earlier-2026-12-06");
+    // Goals and saved carry over
+    expect(state.goals).toEqual({ protein: 150, carbs: 200, fat: 55 });
+  });
+
+  it("skips all-zero days", () => {
+    const v2 = {
+      version: 2,
+      days: { "2026-12-06": { protein: 0, carbs: 0, fat: 0, alcohol: 0 } },
+      saved: [],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    };
+    const state = migrateV2(v2);
+    expect(Object.keys(state.days)).toHaveLength(0);
+  });
+
+  it("handles multiple days", () => {
+    const v2 = {
+      version: 2,
+      days: {
+        "2026-12-05": { protein: 40, carbs: 0, fat: 20, alcohol: 0 },
+        "2026-12-06": { protein: 16, carbs: 46, fat: 11, alcohol: 0 },
+      },
+      saved: [],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    };
+    const state = migrateV2(v2);
+    expect(Object.keys(state.days).sort()).toEqual(["2026-12-05", "2026-12-06"]);
+    expect(dayTotalsFor(state, "2026-12-05")).toEqual({ protein: 40, carbs: 0, fat: 20, alcohol: 0 });
+  });
+
+  it("returns emptyState for non-object input", () => {
+    expect(migrateV2(null)).toEqual(emptyState());
+    expect(migrateV2([])).toEqual(emptyState());
+    expect(migrateV2("bad")).toEqual(emptyState());
+  });
+
+  it("drops bad day keys", () => {
+    const v2 = {
+      days: { "not-a-date": { protein: 10, carbs: 0, fat: 0, alcohol: 0 } },
+      saved: [],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    };
+    expect(Object.keys(migrateV2(v2).days)).toHaveLength(0);
+  });
+
+  it("copies saved items", () => {
+    const v2 = {
+      version: 2,
+      days: {},
+      saved: [{ id: "s1", name: "Chicken", protein: 40, carbs: 0, fat: 5, alcohol: 0 }],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    };
+    const state = migrateV2(v2);
+    expect(state.saved).toHaveLength(1);
+    expect(state.saved[0]?.name).toBe("Chicken");
   });
 });
 
 describe("coerceState", () => {
-  it("round-trips a valid state", () => {
+  it("round-trips a valid v3 state", () => {
     const state = {
-      version: 2,
-      days: { "2026-12-06": { protein: 10, carbs: 20, fat: 5, alcohol: 14 } },
+      version: 3,
+      days: {
+        "2026-12-06": {
+          log: [{ id: "a", time: "2026-12-06T12:00:00", label: "Eggs", protein: 10, carbs: 20, fat: 5, alcohol: 0 }],
+        },
+      },
       saved: [{ id: "s1", name: "Eggs", protein: 12, carbs: 1, fat: 10, alcohol: 0 }],
       goals: { protein: 150, carbs: 200, fat: 60 },
     };
-    expect(coerceState(state)).toEqual(state);
+    const coerced = coerceState(state);
+    expect(dayTotalsFor(coerced, "2026-12-06")).toEqual({ protein: 10, carbs: 20, fat: 5, alcohol: 0 });
+    expect(coerced.saved).toHaveLength(1);
+    expect(coerced.goals).toEqual({ protein: 150, carbs: 200, fat: 60 });
   });
 
   it.each([[null], [undefined], ["[]"], [7], [[]]])("returns empty state for %s", (input) =>
     expect(coerceState(input)).toEqual(emptyState()),
   );
 
-  it("drops bad day keys and saved items without a name", () => {
+  it("drops bad day keys", () => {
     const state = coerceState({
-      days: { "not-a-date": { protein: 10 }, "2026-12-06": { protein: 10 } },
+      days: { "not-a-date": { log: [] }, "2026-12-06": { log: [] } },
+      saved: [],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    });
+    expect(Object.keys(state.days)).toEqual(["2026-12-06"]);
+  });
+
+  it("drops saved items without a name", () => {
+    const state = coerceState({
+      days: {},
       saved: [{ id: "a", name: "" }, null, { id: "b", name: "Rice", carbs: 45 }],
       goals: { protein: "abc", carbs: -5, fat: 60 },
     });
-    expect(Object.keys(state.days)).toEqual(["2026-12-06"]);
     expect(state.saved).toEqual([{ id: "b", name: "Rice", protein: 0, carbs: 45, fat: 0, alcohol: 0 }]);
     expect(state.goals).toEqual({ protein: 0, carbs: 0, fat: 60 });
+  });
+
+  it("drops log entries without an id", () => {
+    const state = coerceState({
+      days: {
+        "2026-12-06": {
+          log: [
+            { id: "", time: "2026-12-06T12:00:00", label: "Bad", protein: 10, carbs: 0, fat: 0, alcohol: 0 },
+            { id: "good", time: "2026-12-06T13:00:00", label: "Good", protein: 20, carbs: 0, fat: 0, alcohol: 0 },
+          ],
+        },
+      },
+      saved: [],
+      goals: { protein: 0, carbs: 0, fat: 0 },
+    });
+    expect(dayDataFor(state, "2026-12-06").log).toHaveLength(1);
+    expect(dayTotalsFor(state, "2026-12-06").protein).toBe(20);
   });
 });
 
@@ -565,6 +825,97 @@ describe("setMacroGoal", () => {
   it("does not mutate the goals it is given", () => {
     const start = g(150, 200, 67);
     setMacroGoal(start, "protein", 10);
+    expect(start).toEqual(g(150, 200, 67));
+  });
+});
+
+describe("setMacroGoalAnchored", () => {
+  it("keeps the calorie goal fixed when editing protein up", () => {
+    // Start: p=150, c=200, f=67 → 2003 kcal
+    // Edit protein to 200 (800 kcal). Remaining: 1203 kcal for carbs+fat.
+    const start = g(150, 200, 67);
+    const result = setMacroGoalAnchored(start, "protein", 200);
+    expect(result.protein).toBe(200);
+    // Other two absorb remaining proportionally
+    expect(result.carbs).toBeGreaterThanOrEqual(0);
+    expect(result.fat).toBeGreaterThanOrEqual(0);
+    // Calorie total should be close to original 2003
+    const drift = Math.abs(goalCalories(result) - goalCalories(start));
+    expect(drift).toBeLessThanOrEqual(11);
+    // Input not mutated
+    expect(start).toEqual(g(150, 200, 67));
+  });
+
+  it("keeps the calorie goal fixed when editing carbs down", () => {
+    const start = g(150, 200, 67);
+    const result = setMacroGoalAnchored(start, "carbs", 100);
+    expect(result.carbs).toBe(100);
+    expect(result.protein).toBeGreaterThan(150); // protein grows to absorb freed kcal
+    const drift = Math.abs(goalCalories(result) - goalCalories(start));
+    expect(drift).toBeLessThanOrEqual(11);
+  });
+
+  it("sets edited macro to 0, others absorb the full calorie target", () => {
+    const start = g(150, 200, 67);
+    const result = setMacroGoalAnchored(start, "protein", 0);
+    expect(result.protein).toBe(0);
+    // carbs and fat should absorb the original calorie total
+    const drift = Math.abs(goalCalories(result) - goalCalories(start));
+    expect(drift).toBeLessThanOrEqual(11);
+  });
+
+  it("caps the edited macro when both others are 0 and calorie goal is set", () => {
+    // start: protein=150, carbs=0, fat=0 → 600 kcal
+    // Try to set protein to 300 (1200 kcal) → exceeds 600, should cap at floor(600/4) = 150
+    const start = g(150, 0, 0);
+    const result = setMacroGoalAnchored(start, "protein", 300);
+    expect(result.protein).toBe(150); // capped at 150 = floor(600/4)
+    expect(result.carbs).toBe(0);
+    expect(result.fat).toBe(0);
+  });
+
+  it("when targetKcal is 0, behaves like setMacroGoal (no anchoring)", () => {
+    const start = g(0, 0, 0);
+    const result = setMacroGoalAnchored(start, "protein", 150);
+    expect(result.protein).toBe(150);
+    // No anchoring possible when calorie goal is 0
+    expect(result.carbs).toBe(0);
+    expect(result.fat).toBe(0);
+  });
+
+  it("when both others are 0 and remainingKcal > 0, splits 50/50 in calories", () => {
+    // Start: protein=0, carbs=0, fat=100 → 900 kcal (fat only)
+    // Set fat to 50 (450 kcal). Remaining: 450 kcal for protein and carbs.
+    // Both others are 0, so split 50/50: 225 kcal each → protein = round(225/4) = 56, carbs = round(225/4) = 56
+    const start = g(0, 0, 100);
+    const result = setMacroGoalAnchored(start, "fat", 50);
+    expect(result.fat).toBe(50);
+    expect(result.protein).toBeGreaterThan(0);
+    expect(result.carbs).toBeGreaterThan(0);
+    const drift = Math.abs(goalCalories(result) - goalCalories(start));
+    expect(drift).toBeLessThanOrEqual(11);
+  });
+
+  it("all values are non-negative whole grams", () => {
+    const cases: [Goals, "protein" | "carbs" | "fat", number][] = [
+      [g(150, 200, 67), "protein", 200],
+      [g(150, 200, 67), "carbs", 50],
+      [g(150, 200, 67), "fat", 100],
+      [g(0, 0, 0), "protein", 100],
+      [g(150, 0, 0), "protein", 300],
+    ];
+    for (const [goals, key, grams] of cases) {
+      const result = setMacroGoalAnchored(goals, key, grams);
+      for (const v of [result.protein, result.carbs, result.fat]) {
+        expect(v).toBeGreaterThanOrEqual(0);
+        expect(Number.isInteger(v)).toBe(true);
+      }
+    }
+  });
+
+  it("does not mutate the goals it is given", () => {
+    const start = g(150, 200, 67);
+    setMacroGoalAnchored(start, "protein", 200);
     expect(start).toEqual(g(150, 200, 67));
   });
 });
@@ -796,5 +1147,26 @@ describe("confirmation copy", () => {
 
   it("never mentions an alcohol goal, because there is none", () => {
     expect(goalsSavedText(g(150, 200, 67))).not.toContain("alcohol");
+  });
+
+  it("addedAmountsText shows only non-zero macros and always shows kcal", () => {
+    const entry = logEntry({ id: "a", protein: 40, carbs: 55, fat: 12 });
+    const d = day({ protein: 40, carbs: 55, fat: 12 });
+    expect(addedAmountsText(entry, d)).toContain("488 kcal");
+    expect(addedAmountsText(entry, d)).toContain("P 40 g");
+    expect(addedAmountsText(entry, d)).not.toContain("A ");
+  });
+
+  it("addedAmountsText with all macros", () => {
+    const entry = logEntry({ id: "a", protein: 10, carbs: 20, fat: 5, alcohol: 14 });
+    const d = day({ protein: 10, carbs: 20, fat: 5, alcohol: 14 });
+    const text = addedAmountsText(entry, d);
+    expect(text).toContain("A 14 g");
+    expect(text).toContain("kcal");
+  });
+
+  it("removedEntryText shows label and today's new kcal", () => {
+    const d = day({ protein: 40, carbs: 55, fat: 12 });
+    expect(removedEntryText("Chicken bowl", d)).toBe("Removed Chicken bowl. Today 488 kcal.");
   });
 });

@@ -31,9 +31,7 @@
       <section id="page-today" class="page" aria-labelledby="today-heading">
         <h1 class="page-title" id="today-heading" tabindex="-1">Today</h1>
 
-        <!-- One polite live region for the whole graph: four bars each announcing on every
-             tap would be unusable. -->
-        <div class="bars" aria-live="polite">
+        <div class="bars">
           <div class="bar-row" data-key="kcal">
             <p class="bar-head">
               <span class="bar-name">Calories</span>
@@ -80,57 +78,41 @@
             · 7 kcal/g · counts toward kcal, not a goal
           </p>
         </div>
+
+        <!-- Log of today's additions, newest first. -->
+        <p class="status" id="today-status" aria-live="polite"></p>
+        <section id="today-log-section" aria-labelledby="today-log-heading">
+          <h2 class="log-heading" id="today-log-heading">Today's log</h2>
+          <ul id="today-log" class="log-list" aria-label="Today's food log"></ul>
+          <p class="note" id="today-log-empty">No entries yet.</p>
+        </section>
       </section>
 
       <section id="page-add" class="page" hidden aria-labelledby="add-heading">
         <h1 class="page-title" id="add-heading" tabindex="-1">Add</h1>
 
-        <div class="adjust-row" data-key="protein">
-          <label class="adjust-label" for="protein-amount">
-            Protein <span class="adjust-now" data-key="protein">0 g today</span>
-          </label>
-          <div class="adjust">
-            <input id="protein-amount" inputmode="decimal" placeholder="5" autocomplete="off" />
-            <button id="protein-sub" type="button" aria-label="Subtract protein">−</button>
-            <button id="protein-add" type="button" aria-label="Add protein">+</button>
+        <!-- Unified form: four fields plus one Add button. No subtract: remove log entries. -->
+        <form id="add-form" novalidate>
+          <div class="grid4">
+            <label>Protein (g)
+              <input id="protein-amount" name="protein" inputmode="decimal" placeholder="0" autocomplete="off" />
+            </label>
+            <label>Carbs (g)
+              <input id="carbs-amount" name="carbs" inputmode="decimal" placeholder="0" autocomplete="off" />
+            </label>
+            <label>Fat (g)
+              <input id="fat-amount" name="fat" inputmode="decimal" placeholder="0" autocomplete="off" />
+            </label>
+            <label>Alcohol (g)
+              <input id="alcohol-amount" name="alcohol" inputmode="decimal" placeholder="0" autocomplete="off" />
+              <span class="drink-hint">1 drink = 14 g
+                <button type="button" id="drink-fill" class="hint-btn">Fill</button>
+              </span>
+            </label>
           </div>
-        </div>
-
-        <div class="adjust-row" data-key="carbs">
-          <label class="adjust-label" for="carbs-amount">
-            Carbs <span class="adjust-now" data-key="carbs">0 g today</span>
-          </label>
-          <div class="adjust">
-            <input id="carbs-amount" inputmode="decimal" placeholder="5" autocomplete="off" />
-            <button id="carbs-sub" type="button" aria-label="Subtract carbs">−</button>
-            <button id="carbs-add" type="button" aria-label="Add carbs">+</button>
-          </div>
-        </div>
-
-        <div class="adjust-row" data-key="fat">
-          <label class="adjust-label" for="fat-amount">
-            Fat <span class="adjust-now" data-key="fat">0 g today</span>
-          </label>
-          <div class="adjust">
-            <input id="fat-amount" inputmode="decimal" placeholder="5" autocomplete="off" />
-            <button id="fat-sub" type="button" aria-label="Subtract fat">−</button>
-            <button id="fat-add" type="button" aria-label="Add fat">+</button>
-          </div>
-        </div>
-
-        <div class="adjust-row" data-key="alcohol">
-          <label class="adjust-label" for="alcohol-amount">
-            Alcohol <span class="adjust-now" data-key="alcohol">0 g today</span>
-          </label>
-          <div class="adjust">
-            <input id="alcohol-amount" inputmode="decimal" placeholder="14" autocomplete="off" />
-            <button id="alcohol-sub" type="button" aria-label="Subtract alcohol">−</button>
-            <button id="alcohol-add" type="button" aria-label="Add alcohol">+</button>
-          </div>
-        </div>
-
-        <button id="drink-add" type="button" class="wide">+ 1 standard drink (14 g)</button>
-        <p class="error" id="adjust-error" role="alert"></p>
+          <button type="submit" class="wide">Add</button>
+          <p class="error" id="adjust-error" role="alert"></p>
+        </form>
         <!-- This page's own confirmation. Today's numbers are on another page, which is
              display:none while this one is open, so without it a tap changes nothing the
              user can see. Only the open page is in the accessibility tree, so the four
@@ -164,48 +146,43 @@
 
       <section id="page-goals" class="page" hidden aria-labelledby="goals-heading">
         <h1 class="page-title" id="goals-heading" tabindex="-1">Goals</h1>
-        <!-- No Save button: every field commit and every +/- tap writes state at once, so
-             all four numbers stay in step. The form element only exists to group the fields. -->
+        <!-- No Save button: every field commit writes state at once, so all four numbers
+             stay in step. Sliders give a quick visual way to sweep the value. -->
         <form id="goals-form" novalidate>
           <div class="goal-row" data-key="kcal">
             <label class="goal-label" for="goal-kcal">Calories</label>
             <input id="goal-kcal" name="kcal" inputmode="numeric" autocomplete="off" />
             <span class="goal-unit">kcal</span>
-            <button id="goal-kcal-sub" type="button" aria-label="Decrease calorie goal by 50">−</button>
-            <button id="goal-kcal-add" type="button" aria-label="Increase calorie goal by 50">+</button>
           </div>
+          <input type="range" id="goal-kcal-slider" min="0" max="5000" step="50" class="goal-slider" aria-label="Calorie goal slider" aria-controls="goal-kcal" />
 
           <div class="goal-row" data-key="protein">
             <label class="goal-label" for="goal-protein">Protein</label>
             <input id="goal-protein" name="protein" inputmode="decimal" autocomplete="off" />
             <span class="goal-unit">g</span>
-            <button id="goal-protein-sub" type="button" aria-label="Decrease protein goal by 5 grams">−</button>
-            <button id="goal-protein-add" type="button" aria-label="Increase protein goal by 5 grams">+</button>
           </div>
+          <input type="range" id="goal-protein-slider" min="0" max="500" step="5" class="goal-slider" aria-label="Protein goal slider" aria-controls="goal-protein" />
 
           <div class="goal-row" data-key="carbs">
             <label class="goal-label" for="goal-carbs">Carbs</label>
             <input id="goal-carbs" name="carbs" inputmode="decimal" autocomplete="off" />
             <span class="goal-unit">g</span>
-            <button id="goal-carbs-sub" type="button" aria-label="Decrease carb goal by 5 grams">−</button>
-            <button id="goal-carbs-add" type="button" aria-label="Increase carb goal by 5 grams">+</button>
           </div>
+          <input type="range" id="goal-carbs-slider" min="0" max="500" step="5" class="goal-slider" aria-label="Carbs goal slider" aria-controls="goal-carbs" />
 
           <div class="goal-row" data-key="fat">
             <label class="goal-label" for="goal-fat">Fat</label>
             <input id="goal-fat" name="fat" inputmode="decimal" autocomplete="off" />
             <span class="goal-unit">g</span>
-            <button id="goal-fat-sub" type="button" aria-label="Decrease fat goal by 5 grams">−</button>
-            <button id="goal-fat-add" type="button" aria-label="Increase fat goal by 5 grams">+</button>
           </div>
+          <input type="range" id="goal-fat-slider" min="0" max="250" step="5" class="goal-slider" aria-label="Fat goal slider" aria-controls="goal-fat" />
 
           <p class="error" id="goals-error" role="alert"></p>
         </form>
         <p class="status" id="goals-status" aria-live="polite"></p>
         <p class="note" id="goals-hint">
-          Calories always come from the macros. Changing them keeps your ratio and rounds
-          to whole grams, so the total can land a few kcal from the number you typed.
-          A goal of 0 is off.
+          Moving a macro rebalances the others to hold calories. Grams round, so it can
+          land a few kcal from the number you typed. 0 is off.
         </p>
       </section>
     </main>

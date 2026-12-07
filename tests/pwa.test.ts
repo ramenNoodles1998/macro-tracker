@@ -283,7 +283,7 @@ describe("src/style.css: the Goals page inside an iPhone SE viewport", () => {
   });
 
   it("keeps a goal label on the same line as its field", () => {
-    expect(rule(".goal-row")).toContain("grid-template-columns: 4.5rem 1fr auto auto auto");
+    expect(rule(".goal-row")).toContain("grid-template-columns: 4.5rem 1fr auto");
     expect(rule(".goal-label")).not.toContain("grid-column");
   });
 

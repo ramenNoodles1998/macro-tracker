@@ -19,7 +19,7 @@ export const MAX_INPUT_GRAMS = 2000;
 /** Hard ceiling on any stored gram number, so corrupt data cannot blow up the UI. */
 export const MAX_STORED_GRAMS = 100_000;
 
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 /**
  * Ceiling on the calorie goal. 8000 / 4 === MAX_INPUT_GRAMS, so even a 100 %-protein
@@ -64,6 +64,25 @@ export interface DayTotals {
   alcohol: number;
 }
 
+/** A log entry recording one addition to today's totals. */
+export interface LogEntry {
+  id: string;
+  /** Local ISO timestamp: "2026-12-06T18:30:00" — no Z, no timezone offset. */
+  time: string;
+  /** Display label: food name, "Manual", "Earlier", etc. */
+  label: string;
+  protein: number;
+  carbs: number;
+  fat: number;
+  alcohol: number;
+}
+
+/** All log entries for one local day. */
+export interface DayData {
+  /** Entries in insertion order (oldest first). */
+  log: LogEntry[];
+}
+
 /** A saved food or meal that can be added to today with one tap. */
 export interface SavedItem {
   id: string;
@@ -84,7 +103,7 @@ export interface Goals {
 export interface AppState {
   version: typeof STATE_VERSION;
   /** Keyed by local date, `yyyy-mm-dd`. Past days are kept; there is no history UI. */
-  days: Record<string, DayTotals>;
+  days: Record<string, DayData>;
   saved: SavedItem[];
   goals: Goals;
 }
@@ -118,6 +137,10 @@ export function isDayKey(value: unknown): value is string {
 
 export function emptyDay(): DayTotals {
   return { protein: 0, carbs: 0, fat: 0, alcohol: 0 };
+}
+
+export function emptyDayData(): DayData {
+  return { log: [] };
 }
 
 export function emptyGoals(): Goals {
@@ -164,14 +187,68 @@ export function addItem(day: DayTotals, item: Omit<SavedItem, "id" | "name">): D
   return next;
 }
 
-/** Today's numbers. An unseen date is all zeros, which is how the daily reset happens. */
-export function dayFor(state: AppState, date: string): DayTotals {
-  return { ...emptyDay(), ...state.days[date] };
+/** Derives running totals by summing all log entries. */
+export function sumLog(entries: LogEntry[]): DayTotals {
+  return entries.reduce(
+    (acc, e) => ({
+      protein: round1(acc.protein + e.protein),
+      carbs: round1(acc.carbs + e.carbs),
+      fat: round1(acc.fat + e.fat),
+      alcohol: round1(acc.alcohol + e.alcohol),
+    }),
+    emptyDay(),
+  );
 }
 
-/** Immutably stores a day's numbers. */
-export function setDay(state: AppState, date: string, day: DayTotals): AppState {
-  return { ...state, days: { ...state.days, [date]: day } };
+/** Looks up a day's data. Unknown date returns emptyDayData(). */
+export function dayDataFor(state: AppState, date: string): DayData {
+  return state.days[date] ?? emptyDayData();
+}
+
+/** Convenience: today's running totals derived from the log. */
+export function dayTotalsFor(state: AppState, date: string): DayTotals {
+  return sumLog(dayDataFor(state, date).log);
+}
+
+/** Immutably stores a day's data. */
+export function setDayData(state: AppState, date: string, data: DayData): AppState {
+  return { ...state, days: { ...state.days, [date]: data } };
+}
+
+/** Appends a log entry to a day. Returns new AppState. */
+export function addLogEntry(state: AppState, date: string, entry: LogEntry): AppState {
+  const data = dayDataFor(state, date);
+  return setDayData(state, date, { ...data, log: [...data.log, entry] });
+}
+
+/** Removes a log entry by id from a day. Returns new AppState. */
+export function removeLogEntry(state: AppState, date: string, id: string): AppState {
+  const data = dayDataFor(state, date);
+  return setDayData(state, date, { ...data, log: data.log.filter((e) => e.id !== id) });
+}
+
+/**
+ * Returns the local ISO timestamp "YYYY-MM-DDTHH:MM:SS" for a Date,
+ * without any timezone suffix.
+ */
+export function localISOTime(now: Date = new Date()): string {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${localDay(now)}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+
+/**
+ * Formats a LogEntry's time (ISO local string) as a short 12-hour label.
+ * Input: "2026-12-06T18:30:00"
+ * Output: "6:30 PM"
+ */
+export function formatLogTime(isoLocal: string): string {
+  const timePart = isoLocal.split("T")[1] ?? "00:00:00";
+  const parts = timePart.split(":");
+  const h = Number(parts[0] ?? 0);
+  const m = Number(parts[1] ?? 0);
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${m.toString().padStart(2, "0")} ${period}`;
 }
 
 export interface Progress {
@@ -270,12 +347,6 @@ export function barLabel(name: string, p: Progress, unit = "g"): string {
 
 /* ---------------------------------------------------------------------------
  * Per-page confirmations.
- *
- * Today's running numbers live on the Today page, so an action taken on Add, Foods or
- * Goals changed nothing the user could see: the only feedback was on a page that is
- * `hidden` at the time. Each page therefore gets one short sentence of its own, which
- * doubles as its polite announcement. The copy lives here so it can be unit tested
- * without a DOM.
  * ------------------------------------------------------------------------ */
 
 /** Display name for each tracked number, used in the confirmation sentences. */
@@ -297,8 +368,7 @@ export function amountsText(amounts: DayTotals): string {
 }
 
 /**
- * Foods page: the receipt for a one-tap add. Without it the tap produced no visible
- * change at all, and a second tap silently added the food twice.
+ * Foods page: the receipt for a one-tap add.
  */
 export function addedFoodText(item: SavedItem, day: DayTotals): string {
   return `Added ${item.name}: ${amountsText(item)}. Today ${calories(day)} kcal.`;
@@ -319,6 +389,21 @@ export function adjustedText(key: AmountKey, day: DayTotals): string {
   return `${AMOUNT_LABELS[key]} ${formatGrams(day[key])} g today. ${calories(day)} kcal.`;
 }
 
+/** Add page: confirmation for a unified form submission. */
+export function addedAmountsText(entry: LogEntry, day: DayTotals): string {
+  const parts: string[] = [];
+  if (entry.protein > 0) parts.push(`P ${formatGrams(entry.protein)} g`);
+  if (entry.carbs > 0) parts.push(`C ${formatGrams(entry.carbs)} g`);
+  if (entry.fat > 0) parts.push(`F ${formatGrams(entry.fat)} g`);
+  if (entry.alcohol > 0) parts.push(`A ${formatGrams(entry.alcohol)} g`);
+  return `Added: ${parts.join(" ")}. Today ${calories(day)} kcal.`;
+}
+
+/** Today page: confirmation when a log entry is removed. */
+export function removedEntryText(label: string, day: DayTotals): string {
+  return `Removed ${label}. Today ${calories(day)} kcal.`;
+}
+
 /** Goals page: the four linked numbers as they stand after a write. */
 export function goalsSavedText(goals: Goals): string {
   return `Goals saved: ${goalCalories(goals)} kcal, ${amountsText({ ...goals, alcohol: 0 })}.`;
@@ -326,11 +411,6 @@ export function goalsSavedText(goals: Goals): string {
 
 /* ---------------------------------------------------------------------------
  * Linked goals.
- *
- * Four goal numbers are shown — calories, protein, carbs, fat — but only the three
- * macro grams are stored. The calorie goal is ALWAYS 4p + 4c + 9f, so the numbers
- * cannot drift apart and there is no second source of truth to migrate.
- * Alcohol is never part of a goal, though it still adds 7 kcal/g to the day.
  * ------------------------------------------------------------------------ */
 
 /** kcal implied by the three macro goals. Never stored, always derived. */
@@ -343,9 +423,7 @@ export function goalCalories(goals: Goals): number {
 }
 
 /**
- * Goal grams are whole numbers, floored at 0 and capped at MAX_INPUT_GRAMS. Whole grams
- * make `4p + 4c + 9f` an integer, which is what lets all four displayed numbers agree
- * exactly. A legacy one-decimal goal is normalised the first time a goal is edited.
+ * Goal grams are whole numbers, floored at 0 and capped at MAX_INPUT_GRAMS.
  */
 export function normalizeGoals(goals: Goals): Goals {
   const whole = (value: number): number => {
@@ -356,8 +434,7 @@ export function normalizeGoals(goals: Goals): Goals {
 }
 
 /**
- * Each macro's share of the current goal calories. Falls back to DEFAULT_GOAL_SHARES
- * when the three goals imply 0 kcal, which is how an all-zero state gets 30/40/30.
+ * Each macro's share of the current goal calories.
  */
 export function goalShares(goals: Goals): MacroShares {
   const kp = sanitizeGrams(goals.protein) * KCAL_PER_GRAM.protein;
@@ -375,22 +452,12 @@ function safeShare(value: number): number {
 
 /**
  * Allocates `target` kcal across the three macros in proportion to `shares` and returns
- * whole grams. Total for any input, including negative, NaN or all-zero shares.
- *
- * Normalising over the surviving (non-zero) weights *is* the proportional spill-over the
- * product asks for: whatever a clamped macro cannot take is divided among the others in
- * proportion to their own shares, and nothing is lost. One pass is enough, because after
- * the clamp every weight is >= 0 and the target is >= 0, so no allocation can be negative.
- *
- * The caller must display `goalCalories(result)`, not `target`: rounding each macro to a
- * whole gram can move the total by a few kcal, and four numbers that agree with each
- * other matter more than matching the keystroke exactly.
+ * whole grams.
  */
 export function splitCalories(shares: MacroShares, target: number): Goals {
   const total = Math.round(
     Math.max(0, Math.min(Number.isFinite(target) ? target : 0, MAX_GOAL_CALORIES)),
   );
-  // A calorie goal of 0 means "no goals at all"; no macro keeps a leftover gram.
   if (total === 0) return emptyGoals();
 
   let weights: MacroShares = {
@@ -400,7 +467,6 @@ export function splitCalories(shares: MacroShares, target: number): Goals {
   };
   let sum = weights.protein + weights.carbs + weights.fat;
   if (sum === 0) {
-    // Every macro clamped away. Fall back to the default ratio rather than returning zeros.
     weights = { ...DEFAULT_GOAL_SHARES };
     sum = 1;
   }
@@ -420,6 +486,65 @@ export function setMacroGoal(goals: Goals, key: MacroKey, grams: number): Goals 
   return normalizeGoals({ ...goals, [key]: grams });
 }
 
+/**
+ * Sets one macro goal (whole grams) while keeping goalCalories() as close as possible.
+ *
+ * The freed or required calories are split between the OTHER two macros in proportion to
+ * their current share of goal calories. If both other macros have 0 goal, the split is
+ * 50/50 in calories. No macro goes below 0. If the other two are both 0, the edited macro
+ * is capped so it does not exceed the current calorie goal.
+ *
+ * Returns normalised Goals (all three whole-gram, floor 0, cap MAX_INPUT_GRAMS).
+ */
+export function setMacroGoalAnchored(goals: Goals, key: MacroKey, grams: number): Goals {
+  const targetKcal = goalCalories(goals);
+  if (targetKcal === 0) {
+    // No calorie goal — just set the macro, same as setMacroGoal.
+    return setMacroGoal(goals, key, grams);
+  }
+
+  const otherKeys = MACRO_KEYS.filter((k) => k !== key) as [MacroKey, MacroKey];
+  const clampedGrams = Math.max(0, Math.min(Math.round(Number.isFinite(grams) ? grams : 0), MAX_INPUT_GRAMS));
+  const editedKcal = clampedGrams * KCAL_PER_GRAM[key];
+
+  // If the edited macro alone would exceed the calorie goal and the others are both 0,
+  // cap the edited macro at what fits in the current calorie budget.
+  if (editedKcal >= targetKcal) {
+    const otherA = Math.round(sanitizeGrams(goals[otherKeys[0]]));
+    const otherB = Math.round(sanitizeGrams(goals[otherKeys[1]]));
+    if (otherA === 0 && otherB === 0) {
+      const cappedGrams = Math.floor(targetKcal / KCAL_PER_GRAM[key]);
+      return normalizeGoals({ ...goals, [key]: cappedGrams, [otherKeys[0]]: 0, [otherKeys[1]]: 0 });
+    }
+    // The other macros can absorb the excess by going to 0.
+    return normalizeGoals({ ...goals, [key]: clampedGrams, [otherKeys[0]]: 0, [otherKeys[1]]: 0 });
+  }
+
+  const remainingKcal = targetKcal - editedKcal;
+
+  // Share of the remaining kcal for each other macro, based on their current kcal.
+  const shareA = Math.round(sanitizeGrams(goals[otherKeys[0]])) * KCAL_PER_GRAM[otherKeys[0]];
+  const shareB = Math.round(sanitizeGrams(goals[otherKeys[1]])) * KCAL_PER_GRAM[otherKeys[1]];
+  const totalShare = shareA + shareB;
+
+  let allocA: number;
+  let allocB: number;
+
+  if (totalShare === 0) {
+    // Both others have 0 goal. Split the remaining kcal 50/50 in calories.
+    allocA = Math.max(0, Math.min(MAX_INPUT_GRAMS, Math.round(remainingKcal / 2 / KCAL_PER_GRAM[otherKeys[0]])));
+    const usedByA = allocA * KCAL_PER_GRAM[otherKeys[0]];
+    allocB = Math.max(0, Math.min(MAX_INPUT_GRAMS, Math.round((remainingKcal - usedByA) / KCAL_PER_GRAM[otherKeys[1]])));
+  } else {
+    const wA = shareA / totalShare;
+    const wB = shareB / totalShare;
+    allocA = Math.max(0, Math.min(MAX_INPUT_GRAMS, Math.round(remainingKcal * wA / KCAL_PER_GRAM[otherKeys[0]])));
+    allocB = Math.max(0, Math.min(MAX_INPUT_GRAMS, Math.round(remainingKcal * wB / KCAL_PER_GRAM[otherKeys[1]])));
+  }
+
+  return normalizeGoals({ ...goals, [key]: clampedGrams, [otherKeys[0]]: allocA, [otherKeys[1]]: allocB });
+}
+
 /** Sets the calorie goal, re-deriving all three macro goals and preserving their ratio. */
 export function setCalorieGoal(goals: Goals, target: number): Goals {
   return splitCalories(goalShares(goals), target);
@@ -433,27 +558,17 @@ export function stepMacroGoal(goals: Goals, key: MacroKey, sign: 1 | -1): Goals 
 
 /**
  * One +/- tap on the calorie goal: +/- GOAL_CALORIE_STEP kcal of the derived total.
- *
- * Each macro gram field accepts up to MAX_INPUT_GRAMS, so the three goals can already
- * imply more kcal than MAX_GOAL_CALORIES, while splitCalories clamps its target to that
- * ceiling. Stepping up from above the ceiling would therefore snap the total *down* —
- * a "+" that lowers the goal, which it did from every state above 8000 kcal. Above the
- * ceiling "+" does nothing instead, and "-" steps down from the capped total so it
- * still subtracts rather than snapping sideways.
  */
 export function stepCalorieGoal(goals: Goals, sign: 1 | -1): Goals {
   const current = goalCalories(goals);
   if (sign === 1 && current >= MAX_GOAL_CALORIES) return goals;
   const from = Math.min(current, MAX_GOAL_CALORIES);
   const next = setCalorieGoal(goals, from + sign * GOAL_CALORIE_STEP);
-  // Whole-gram rounding can land a few kcal under the target. A "+" that reads as a
-  // decrease is worse than one that does nothing.
   return sign === 1 && goalCalories(next) < current ? goals : next;
 }
 
 /**
- * Parses a whole-kcal value typed into the calorie-goal field. Unlike stepCommand, an
- * explicit "0" is accepted: it legitimately clears every goal.
+ * Parses a whole-kcal value typed into the calorie-goal field.
  */
 export function parseCalories(raw: string): number | null {
   if (raw.trim() === "") return null;
@@ -463,8 +578,7 @@ export function parseCalories(raw: string): number | null {
 }
 
 /**
- * Today's calories against the derived calorie goal. Today's kcal include alcohol, so a
- * drink can push the calorie bar over a goal the macro bars are still under — intended.
+ * Today's calories against the derived calorie goal.
  */
 export function calorieProgress(day: DayTotals, goals: Goals): Progress {
   return progressFor(calories(day), goalCalories(goals));
@@ -493,20 +607,26 @@ function sanitizeSaved(value: unknown, index: number): SavedItem | null {
   return { id, name, ...sanitizeDay(src) };
 }
 
-/** Rebuilds a valid state from whatever was in storage. Never throws. */
-export function coerceState(value: unknown): AppState {
-  if (typeof value !== "object" || value === null) return emptyState();
+function sanitizeLogEntry(value: unknown): LogEntry | null {
+  if (typeof value !== "object" || value === null) return null;
   const src = value as Record<string, unknown>;
-  const state = emptyState();
+  const id = typeof src["id"] === "string" && src["id"] !== "" ? src["id"] : null;
+  if (id === null) return null;
+  const time = typeof src["time"] === "string" ? src["time"] : "1970-01-01T00:00:00";
+  const rawLabel = sanitizeName(src["label"]);
+  const label = rawLabel !== "" ? rawLabel : "Unknown";
+  return {
+    id,
+    time,
+    label,
+    protein: sanitizeGrams(src["protein"]),
+    carbs: sanitizeGrams(src["carbs"]),
+    fat: sanitizeGrams(src["fat"]),
+    alcohol: sanitizeGrams(src["alcohol"]),
+  };
+}
 
-  const days = src["days"];
-  if (typeof days === "object" && days !== null) {
-    for (const [date, totals] of Object.entries(days as Record<string, unknown>)) {
-      if (!isDayKey(date)) continue;
-      state.days[date] = sanitizeDay(totals);
-    }
-  }
-
+function coerceSavedAndGoals(src: Record<string, unknown>, state: AppState): void {
   const saved = src["saved"];
   if (Array.isArray(saved)) {
     saved.forEach((raw, i) => {
@@ -524,32 +644,109 @@ export function coerceState(value: unknown): AppState {
       fat: sanitizeGrams(g["fat"]),
     };
   }
+}
 
+/** Rebuilds a valid v3 state from whatever was in storage. Never throws. */
+export function coerceState(value: unknown): AppState {
+  if (typeof value !== "object" || value === null) return emptyState();
+  const src = value as Record<string, unknown>;
+  const state = emptyState();
+
+  const days = src["days"];
+  if (typeof days === "object" && days !== null) {
+    for (const [date, dayRaw] of Object.entries(days as Record<string, unknown>)) {
+      if (!isDayKey(date)) continue;
+      if (typeof dayRaw !== "object" || dayRaw === null) continue;
+      const daySrc = dayRaw as Record<string, unknown>;
+      const rawLog = daySrc["log"];
+      const entries: LogEntry[] = [];
+      if (Array.isArray(rawLog)) {
+        rawLog.forEach((item) => {
+          const e = sanitizeLogEntry(item);
+          if (e) entries.push(e);
+        });
+      }
+      state.days[date] = { log: entries };
+    }
+  }
+
+  coerceSavedAndGoals(src, state);
   return state;
 }
 
 /**
- * Migrates the v1 flat `Entry[]` array into the new shape: every entry is folded
- * into its day's running totals. Unreadable entries are skipped, not fatal.
- * v1 had no alcohol and no goals, so those start empty.
+ * Migrates the v1 flat `Entry[]` array into the v3 shape: every entry is folded
+ * into its day's running totals and stored as a single "Earlier" log entry.
  */
 export function migrateV1(value: unknown): AppState {
   const state = emptyState();
   if (!Array.isArray(value)) return state;
+
+  // First pass: accumulate DayTotals per day (same as old v2 migration logic)
+  const dayTotals: Record<string, DayTotals> = {};
 
   for (const raw of value) {
     if (typeof raw !== "object" || raw === null) continue;
     const entry = raw as Record<string, unknown>;
     const date = entry["date"];
     if (!isDayKey(date)) continue;
-    const day = state.days[date] ?? emptyDay();
-    state.days[date] = {
-      protein: round1(day.protein + sanitizeGrams(entry["protein"])),
-      carbs: round1(day.carbs + sanitizeGrams(entry["carbs"])),
-      fat: round1(day.fat + sanitizeGrams(entry["fat"])),
-      alcohol: day.alcohol,
+    const existing = dayTotals[date] ?? emptyDay();
+    dayTotals[date] = {
+      protein: round1(existing.protein + sanitizeGrams(entry["protein"])),
+      carbs: round1(existing.carbs + sanitizeGrams(entry["carbs"])),
+      fat: round1(existing.fat + sanitizeGrams(entry["fat"])),
+      alcohol: existing.alcohol,
     };
   }
 
+  // Second pass: convert each day total into a single "Earlier" log entry
+  for (const [date, totals] of Object.entries(dayTotals)) {
+    state.days[date] = {
+      log: [{
+        id: `earlier-${date}`,
+        time: `${date}T00:00:00`,
+        label: "Earlier",
+        protein: totals.protein,
+        carbs: totals.carbs,
+        fat: totals.fat,
+        alcohol: totals.alcohol,
+      }],
+    };
+  }
+
+  return state;
+}
+
+/**
+ * Migrates a v2 state (days mapping to DayTotals) into the v3 shape.
+ * Each day becomes a single "Earlier" log entry. Non-zero days only.
+ */
+export function migrateV2(raw: unknown): AppState {
+  const state = emptyState();
+  if (typeof raw !== "object" || raw === null) return state;
+  const src = raw as Record<string, unknown>;
+
+  const days = src["days"];
+  if (typeof days === "object" && days !== null) {
+    for (const [date, totalsRaw] of Object.entries(days as Record<string, unknown>)) {
+      if (!isDayKey(date)) continue;
+      const t = sanitizeDay(totalsRaw);
+      // Skip completely empty days.
+      if (t.protein === 0 && t.carbs === 0 && t.fat === 0 && t.alcohol === 0) continue;
+      state.days[date] = {
+        log: [{
+          id: `earlier-${date}`,
+          time: `${date}T00:00:00`,
+          label: "Earlier",
+          protein: t.protein,
+          carbs: t.carbs,
+          fat: t.fat,
+          alcohol: t.alcohol,
+        }],
+      };
+    }
+  }
+
+  coerceSavedAndGoals(src, state);
   return state;
 }

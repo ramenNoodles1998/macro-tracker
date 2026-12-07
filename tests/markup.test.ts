@@ -15,7 +15,12 @@ const REQUIRED_IDS = [
   "add-status",
   "foods-status",
   "goals-status",
-  "drink-add",
+  "today-status",
+  "today-log",
+  "today-log-empty",
+  "today-log-heading",
+  "add-form",
+  "drink-fill",
   "today-heading",
   "add-heading",
   "saved-heading",
@@ -30,12 +35,11 @@ const REQUIRED_IDS = [
   "goals-hint",
   "tabbar",
   "goal-kcal",
-  "goal-kcal-add",
-  "goal-kcal-sub",
+  "goal-kcal-slider",
   ...ROUTES.flatMap((r) => [`page-${r}`, `tab-${r}`]),
-  ...AMOUNT_KEYS.flatMap((k) => [`${k}-value`, `${k}-amount`, `${k}-add`, `${k}-sub`]),
+  ...AMOUNT_KEYS.flatMap((k) => [`${k}-value`, `${k}-amount`]),
   ...MACRO_KEYS.flatMap((k) => [`${k}-goal`, `${k}-note`, `${k}-bar`]),
-  ...MACRO_KEYS.flatMap((k) => [`goal-${k}`, `goal-${k}-add`, `goal-${k}-sub`]),
+  ...MACRO_KEYS.flatMap((k) => [`goal-${k}`, `goal-${k}-slider`]),
 ];
 
 describe("index.html element contract", () => {
@@ -81,13 +85,13 @@ describe("main.ts conventions", () => {
     }
   });
 
-  it("reads the local day inside commit instead of a cached value", () => {
-    const commitBody = mainSrc.slice(mainSrc.indexOf("function commit("));
+  it("reads the local day inside commitAdd instead of a cached value", () => {
+    const commitBody = mainSrc.slice(mainSrc.indexOf("function commitAdd("));
     expect(commitBody.slice(0, commitBody.indexOf("\n}"))).toContain("localDay()");
   });
 
   it("repaints only the numbers on a write, so saved-row buttons keep focus", () => {
-    const commitBody = mainSrc.slice(mainSrc.indexOf("function commit("));
+    const commitBody = mainSrc.slice(mainSrc.indexOf("function commitAdd("));
     const body = commitBody.slice(0, commitBody.indexOf("\n}"));
     expect(body).toContain("renderTotals()");
     expect(body).not.toContain("renderSaved()");
@@ -98,9 +102,9 @@ describe("main.ts conventions", () => {
     expect(mainSrc).toContain(".focus()");
   });
 
-  it("applies no hidden default step to an empty amount field", () => {
+  it("requires at least one value greater than 0 from the unified add form", () => {
     expect(mainSrc).not.toContain("DEFAULT_STEP");
-    expect(mainSrc).toContain("Enter grams first.");
+    expect(mainSrc).toContain("Enter at least one value greater than 0.");
   });
 });
 
@@ -176,16 +180,24 @@ describe("goals are four linked numbers with no direct calorie entry", () => {
     expect(page).not.toContain('type="submit"');
   });
 
-  it("offers a +/- pair for all four values", () => {
+  it("has sliders for all four goal values", () => {
     for (const key of ["kcal", ...MACRO_KEYS]) {
-      expect(page).toContain(`id="goal-${key}-add"`);
-      expect(page).toContain(`id="goal-${key}-sub"`);
+      expect(page).toContain(`id="goal-${key}-slider"`);
+      expect(page).toContain(`type="range"`);
     }
+    // Calorie slider range
+    expect(page).toContain('min="0" max="5000" step="50"');
+    // Protein/carbs slider range
+    expect(page).toContain('min="0" max="500" step="5"');
+    // Fat slider range
+    expect(page).toContain('min="0" max="250" step="5"');
   });
 
-  it("names the step size in each button's label", () => {
-    expect(page).toContain('aria-label="Increase calorie goal by 50"');
-    expect(page).toContain('aria-label="Increase protein goal by 5 grams"');
+  it("sliders have accessible labels", () => {
+    expect(page).toContain('aria-label="Calorie goal slider"');
+    expect(page).toContain('aria-label="Protein goal slider"');
+    expect(page).toContain('aria-label="Carbs goal slider"');
+    expect(page).toContain('aria-label="Fat goal slider"');
   });
 
   it("keeps alcohol out of goals entirely", () => {
@@ -200,6 +212,43 @@ describe("goals are four linked numbers with no direct calorie entry", () => {
   it("has no field anywhere that sets a calorie total directly", () => {
     expect(html).not.toContain('name="calories"');
     expect(count(html, 'id="goal-kcal"')).toBe(1);
+  });
+});
+
+describe("Add page unified form", () => {
+  const addPage = html.slice(html.indexOf('id="page-add"'), html.indexOf("</section>", html.indexOf('id="page-add"')));
+
+  it("has a single form with a submit button", () => {
+    expect(addPage).toContain('id="add-form"');
+    expect(addPage).toContain('novalidate');
+    expect(addPage).toContain('type="submit"');
+  });
+
+  it("has a drink-fill hint button for the alcohol field", () => {
+    expect(addPage).toContain('id="drink-fill"');
+    // The hint text must not say "drink-add"
+    expect(addPage).not.toContain('id="drink-add"');
+  });
+
+  it("has no subtract buttons on the Add page", () => {
+    for (const key of AMOUNT_KEYS) {
+      expect(addPage).not.toContain(`id="${key}-add"`);
+      expect(addPage).not.toContain(`id="${key}-sub"`);
+    }
+  });
+});
+
+describe("Today page log section", () => {
+  const todayPage = html.slice(html.indexOf('id="page-today"'), html.indexOf("</section>", html.indexOf("today-log-section")));
+
+  it("has a log list and empty-state message", () => {
+    expect(todayPage).toContain('id="today-log"');
+    expect(todayPage).toContain('id="today-log-empty"');
+  });
+
+  it("has a status node for confirmations", () => {
+    expect(todayPage).toContain('id="today-status"');
+    expect(todayPage).toContain('aria-live="polite"');
   });
 });
 
@@ -227,8 +276,8 @@ describe("main.ts routing", () => {
     expect(mainSrc).toContain("calorieProgress(");
   });
 
-  it("keeps the goals repaint out of commit, so saved-row focus survives a write", () => {
-    const commitBody = mainSrc.slice(mainSrc.indexOf("function commit("));
+  it("keeps the goals repaint out of commitAdd, so saved-row focus survives a write", () => {
+    const commitBody = mainSrc.slice(mainSrc.indexOf("function commitAdd("));
     expect(commitBody.slice(0, commitBody.indexOf("\n}"))).not.toContain("renderGoals()");
   });
 });
@@ -260,7 +309,8 @@ describe("per-page confirmations", () => {
   });
 
   it("keeps the status line separate from the error line, which stays assertive", () => {
-    expect(count(html, 'class="status"')).toBe(3);
+    // 4 status elements: add-status, foods-status, goals-status, today-status
+    expect(count(html, 'class="status"')).toBe(4);
     expect(count(html, 'role="alert"')).toBe(3);
     expect(html).not.toContain('class="status" role="alert"');
   });
@@ -270,7 +320,7 @@ describe("per-page confirmations", () => {
     expect(mainSrc).toContain("foodsStatus.textContent = addedFoodText(");
     expect(mainSrc).toContain("foodsStatus.textContent = savedFoodText(");
     expect(mainSrc).toContain("foodsStatus.textContent = deletedFoodText(");
-    expect(mainSrc).toContain("addStatus.textContent = adjustedText(");
+    expect(mainSrc).toContain("addStatus.textContent = addedAmountsText(");
     expect(mainSrc).toContain("goalsStatus.textContent = goalsSavedText(");
   });
 
@@ -297,5 +347,12 @@ describe("the goals page never shows a number state does not hold", () => {
     const body = handler.slice(0, handler.indexOf("});"));
     expect(body).toContain('kcalGoalInput.value.trim() === ""');
     expect(body).toContain("blank ||");
+  });
+});
+
+describe("Foods page calorie display", () => {
+  it("shows calories per saved food row", () => {
+    expect(mainSrc).toContain("item-kcal");
+    expect(mainSrc).toContain("calories(item)");
   });
 });
