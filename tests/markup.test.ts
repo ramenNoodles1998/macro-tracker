@@ -39,7 +39,10 @@ const REQUIRED_IDS = [
   ...ROUTES.flatMap((r) => [`page-${r}`, `tab-${r}`]),
   ...AMOUNT_KEYS.flatMap((k) => [`${k}-value`, `${k}-amount`]),
   ...MACRO_KEYS.flatMap((k) => [`${k}-goal`, `${k}-note`, `${k}-bar`]),
-  ...MACRO_KEYS.flatMap((k) => [`goal-${k}`, `goal-${k}-slider`]),
+  ...MACRO_KEYS.flatMap((k) => [`goal-${k}`, `goal-${k}-pct`, `seg-${k}`]),
+  "split",
+  "split-a",
+  "split-b",
 ];
 
 describe("index.html element contract", () => {
@@ -180,24 +183,18 @@ describe("goals are four linked numbers with no direct calorie entry", () => {
     expect(page).not.toContain('type="submit"');
   });
 
-  it("has sliders for all four goal values", () => {
-    for (const key of ["kcal", ...MACRO_KEYS]) {
-      expect(page).toContain(`id="goal-${key}-slider"`);
-      expect(page).toContain(`type="range"`);
-    }
-    // Calorie slider range
+  it("has one calorie slider and a split bar instead of per-macro sliders", () => {
+    expect(page).toContain('id="goal-kcal-slider"');
     expect(page).toContain('min="0" max="5000" step="50"');
-    // Protein/carbs slider range
-    expect(page).toContain('min="0" max="500" step="5"');
-    // Fat slider range
-    expect(page).toContain('min="0" max="250" step="5"');
+    for (const key of MACRO_KEYS) expect(page).not.toContain(`id="goal-${key}-slider"`);
+    expect(count(page, 'type="range"')).toBe(1);
   });
 
-  it("sliders have accessible labels", () => {
+  it("gives the calorie slider and both split dividers accessible names", () => {
     expect(page).toContain('aria-label="Calorie goal slider"');
-    expect(page).toContain('aria-label="Protein goal slider"');
-    expect(page).toContain('aria-label="Carbs goal slider"');
-    expect(page).toContain('aria-label="Fat goal slider"');
+    expect(page).toContain('aria-label="Protein and carbs divider"');
+    expect(page).toContain('aria-label="Carbs and fat divider"');
+    expect(count(page, 'role="slider"')).toBe(2);
   });
 
   it("keeps alcohol out of goals entirely", () => {
@@ -357,15 +354,14 @@ describe("Foods page calorie display", () => {
   });
 });
 
-describe("goal sliders compute every drag step from the drag-start goals", () => {
+describe("goal drags compute every step from the drag-start goals", () => {
   const main = mainSrc;
-  it("slider input handlers use the drag snapshot, not the last rounded state", () => {
+  it("the calorie slider uses the drag snapshot", () => {
     expect(main).toContain("setCalorieGoal(fromDragBase(), Number(kcalGoalSlider.value))");
-    expect(main).toContain("setMacroGoalAnchored(fromDragBase(), key, Number(slider.value))");
-  });
-  it("a drag ends on change and a new touch starts fresh", () => {
     expect(main).toContain('kcalGoalSlider.addEventListener("change", endDrag)');
-    expect(main).toContain('slider.addEventListener("change", endDrag)');
-    expect(main).toContain('slider.addEventListener("pointerdown", endDrag)');
+  });
+  it("the split bar holds calories at their drag-start value", () => {
+    expect(main).toContain("goalsFromSplit(splitDrag.kcal, splitDrag.handles)");
+    expect(main).toContain("setPointerCapture");
   });
 });

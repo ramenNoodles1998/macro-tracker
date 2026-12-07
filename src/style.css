@@ -514,3 +514,93 @@ label {
   padding: 0.2rem 0.5rem;
   min-height: 1.75rem;
 }
+
+/* Macro split bar: one bar, three segments, two dividers. Segment colours are backed by
+   the P/C/F letters and the "g · %" text beside each field, so colour is never the only cue. */
+.split-label {
+  margin: 0.2rem 0 0.25rem;
+}
+
+.split {
+  --seg-protein: #5ac8a8;
+  --seg-carbs: #6fa8ff;
+  --seg-fat: #e8a33d;
+  position: relative;
+  display: flex;
+  height: 2.75rem;
+  border-radius: 0.6rem;
+  overflow: visible;
+  margin-bottom: 0.6rem;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (prefers-color-scheme: light) {
+  .split {
+    --seg-protein: #1d7a5f;
+    --seg-carbs: #2f62c8;
+    --seg-fat: #9a5d00;
+  }
+}
+
+.split-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: #06130f;
+}
+
+@media (prefers-color-scheme: light) {
+  .split-seg {
+    color: #ffffff;
+  }
+}
+
+.split-seg:first-child {
+  border-radius: 0.6rem 0 0 0.6rem;
+}
+
+.split-seg:nth-child(3) {
+  border-radius: 0 0.6rem 0.6rem 0;
+}
+
+.seg-protein { background: var(--seg-protein); }
+.seg-carbs { background: var(--seg-carbs); }
+.seg-fat { background: var(--seg-fat); }
+
+/* 44px wide touch target around a thin visible divider. */
+.split-handle {
+  position: absolute;
+  top: -0.25rem;
+  bottom: -0.25rem;
+  width: 2.75rem;
+  margin-left: -1.375rem;
+  cursor: ew-resize;
+  outline: none;
+}
+
+.split-handle::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 0.2rem);
+  top: 0;
+  bottom: 0;
+  width: 0.4rem;
+  border-radius: 0.2rem;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.split-handle:focus-visible::after {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+
+/* No calories to divide yet: the bar still shows the default split, dimmed. */
+.split.is-off {
+  opacity: 0.5;
+}
