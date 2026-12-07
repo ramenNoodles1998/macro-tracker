@@ -1,0 +1,89 @@
+{
+  "summary": {
+    "commit_reviewed": "56d7c6e",
+    "base": "42d025e",
+    "head_confirmed": "git log --oneline -3 -> 56d7c6e feat(app): four hash-routed pages, linked goals, accessible goal bars",
+    "verdict": "The application diff is clean. No P0 and no P1. No exploitable issue was introduced by 56d7c6e; all five findings below are P2/P3 and four of them are pre-existing repo/deployment hygiene outside the changed lines.",
+    "scanners_run": {
+      "semgrep p/javascript+p/typescript+p/secrets+p/xss (src, index.html, vite.config.ts, scripts, tests)": "0 findings, 12 files scanned",
+      "semgrep p/secrets (all 72 tracked non-dist files)": "0 findings",
+      "semgrep p/github-actions (.github/workflows)": "8 findings: 7x github-actions-mutable-action-tag (WARNING), 1x gha-curl-pipe-shell (ERROR)",
+      "npm audit --json": "{info:0, low:0, moderate:0, high:0, critical:0, total:0}",
+      "npm audit --omit=dev": "found 0 vulnerabilities",
+      "lockfile integrity audit (python)": "lockfileVersion 3, 84 packages, 0 entries without integrity, 0 non-registry.npmjs.org resolved URLs, hasInstallScript=[node_modules/fsevents] (pre-existing optional rollup/vite dep)",
+      "npm test": "4 files, 296 tests passed (storage 20, markup 101, pwa 42, macros 133) - the 162-test baseline is intact",
+      "npm run build": "clean, tsc --noEmit + vite 8.4.1 built in 60ms, emits dist/sw.js",
+      "custom runtime probe (tsc-transpiled src/macros.ts, run in /tmp, project untouched)": "prototype pollution: 0 of 4 injected __proto__ payloads polluted Object.prototype; crash resistance: 0 crashes across 18 malformed coerceState inputs and 21 migrateV1 inputs; goal math: 0 out-of-range/NaN/non-integer results across 85 (start goals x target) combinations; router: 15 hostile hashes all resolve to a safe allowlisted route",
+      "gitleaks / trufflehog / checkov / cfn-lint / osv-scanner": "not installed on this machine; not installed by me (no package.json or lockfile change). Secret coverage was provided by semgrep p/secrets plus targeted git-history greps."
+    },
+    "clean_results_worth_recording": [
+      "No new dependency: `git diff 42d025e 56d7c6e -- package.json package-lock.json` is empty, and so is `git diff main...HEAD` on both files. The repo still has zero runtime dependencies and no postinstall script of its own.",
+      "No dangerous DOM sink anywhere in src/: grep for innerHTML|outerHTML|insertAdjacentHTML|document.write|eval(|new Function|srcdoc returns no hit in src/*.ts. All user text goes through textContent (src/main.ts:133,137) or setAttribute(\"aria-label\", ...) (src/main.ts:143,153), which is not an HTML-parsing sink. The one `new Function` in the repo is scripts/check-sw.mjs:157, a manually-run dev harness that evaluates the repo's own src/sw.js, and it is untouched by this commit.",
+      "Saved food names (the only free-text user input) are length-bounded at 80 chars by sanitizeName (src/macros.ts:420) and rendered as text only; a payload like `<img src=x onerror=alert(1)>` round-trips through barLabel/savedSummary as an inert string.",
+      "Hash routing is allowlist-only: routeFrom (src/main.ts:80-83) lowercases and tests membership with Array.prototype.includes, and showRoute only ever builds ids from the ROUTES constants, so location.hash never reaches a selector, a URL, markup or a storage key. Probed `#__proto__`, `#constructor`, `#toString`, `#//evil.com`, `#javascript:alert(1)`, `#<img src=x>`, `#%3Cscript%3E`, `#foods/../../etc` - all resolve to `today`, none crash, none pollute. There is no location.href/assign/replace write anywhere in src/, so an open redirect is not reachable.",
+      "localStorage is treated as untrusted: coerceState (src/macros.ts:426) gates day keys on /^\\d{4}-\\d{2}-\\d{2}$/ before any assignment, so `__proto__`/`constructor` keys are dropped rather than assigned, and every numeric field goes through sanitizeGrams. Verified no pollution and no throw at runtime.",
+      "Service worker (unchanged by this commit) is correct on the co-tenant risk the task flagged: cached() opens its own named cache (`caches.open(CACHE)`, src/sw.js:55) instead of the origin-wide CacheStorage match, so another app on a shared origin cannot answer for this app's shell; ignoreVary is scoped to same-origin content-hashed URLs; cross-origin requests are passed through (src/sw.js:62); navigations are network-first (src/sw.js:67-70) so a stale worker cannot pin an old build; registration is guarded by import.meta.env.PROD and sw.js is emitted un-hashed at the base path, so its scope is not widened.",
+      "scripts/deploy-site.sh serves hashed assets/ immutable but index.html, sw.js, the manifest and icons with `Cache-Control: no-cache`, which is what keeps a new worker reachable.",
+      "No pull_request_target anywhere. ci.yml is the only PR-triggered workflow and runs with `permissions: contents: read` and no secrets, so an outsider's PR cannot reach KIRO_API_KEY or the deploy role. agent-pipeline.yml is workflow_dispatch-only and passes the task through an env var rather than interpolating it into the shell line (agent-pipeline.yml:58-63).",
+      "infra/site.yaml is sound: S3 is private with full PublicAccessBlock and OAC-only read, a Deny on aws:SecureTransport=false, CloudFront redirect-to-https with the managed SecurityHeaders policy, and the OIDC deploy role uses StringEquals on an immutable `...:ref:refs/heads/main` subject with s3:PutObject/DeleteObject scoped to the one bucket and cloudfront:CreateInvalidation scoped to the one distribution.",
+      "No secrets committed: no .env/.pem/.key tracked, semgrep p/secrets found 0 across all 72 tracked files, and `git log -p main..HEAD` contains no added secret-like value. `secrets.KIRO_API_KEY` at .github/workflows/agent-pipeline.yml:57 is a correct GitHub Actions secret reference, not a committed value. dist/ and node_modules/ are gitignored and untracked."
+    ]
+  },
+  "findings": [
+    {
+      "category": "security",
+      "file": ".github/workflows/agent-pipeline.yml",
+      "line": 47,
+      "rule": "unverified-remote-installer-in-privileged-job",
+      "severity": "P2",
+      "on_changed_lines": false,
+      "title": "Privileged pipeline job installs tooling from unverified remote scripts (curl | bash, unpinned pipx/npx)",
+      "evidence": "semgrep (p/github-actions) flags this as ERROR/Blocking: `yaml.github-actions.security.gha-curl-pipe-shell` at .github/workflows/agent-pipeline.yml:47. Line 47 is `run: curl -fsSL https://cli.kiro.dev/install | bash && echo \"$HOME/.local/bin\" >> \"$GITHUB_PATH\"`. Lines 43-45 add `npx --yes playwright install --with-deps chromium`, `pipx install semgrep` (no version pin) and a gitleaks tarball fetched from a GitHub release URL that is version-pinned to v8.21.2 but has no checksum verification. The job that runs these holds `contents: write`, `pull-requests: write`, `issues: write`, `actions: write` (lines 19-23) and `secrets.KIRO_API_KEY` (line 57), and its `merge` job auto-merges to main and dispatches deploy.yml when the gate says PASS (lines 85-100). Anyone able to serve a modified cli.kiro.dev/install payload, or to publish a malicious semgrep/playwright version, therefore gets code execution in a job that can write to main and trigger an AWS deployment. Pre-existing: these workflow lines are not in `git diff 42d025e 56d7c6e` (the diff touches no file under .github/).",
+      "fix": "Pin the installed tooling and verify what is downloaded: add `--version` pins for `pipx install semgrep==<ver>` and the playwright install, verify the gitleaks tarball against its published SHA256 before extracting, and replace the `curl | bash` with a pinned release artifact plus a checksum check (or download the installer to a file, check its hash, then execute). The job's broad write permissions make verification worth more here than in an ordinary CI job."
+    },
+    {
+      "category": "security",
+      "file": ".github/workflows/deploy.yml",
+      "line": 31,
+      "rule": "mutable-action-tag",
+      "severity": "P3",
+      "on_changed_lines": false,
+      "title": "Actions are referenced by mutable major-version tags rather than commit SHAs",
+      "evidence": "semgrep (p/github-actions) reports 7 instances of `github-actions-mutable-action-tag`: agent-pipeline.yml:33,36; ci.yml:18,21; deploy.yml:24,25,31. Example, deploy.yml:31: `- uses: aws-actions/configure-aws-credentials@v4` in the job that holds `id-token: write` and assumes the AWS deploy role. A tag can be silently repointed by the action owner. Mitigating factors keeping this at P3: all seven are first-party actions (actions/*, aws-actions/*), and the deploy role is scoped by an immutable OIDC subject to refs/heads/main with write access to only one bucket and one distribution. Pre-existing - no workflow file is in this commit's diff.",
+      "fix": "Pin each `uses:` to a full 40-character commit SHA with the version in a trailing comment, e.g. `uses: actions/checkout@<sha> # v4.2.2`, and let Dependabot bump them. Prioritise the three in deploy.yml, since that job holds the OIDC credential."
+    },
+    {
+      "category": "security",
+      "file": "infra/README.md",
+      "line": 1,
+      "rule": "aws-account-id-in-repo",
+      "severity": "P3",
+      "on_changed_lines": false,
+      "title": "AWS account id is written in plain text in infra/README.md",
+      "evidence": "`grep -rlE \"\\b355131628103\\b\"` matches exactly one file: ./infra/README.md (line 1, the heading). An account id is an identifier, not a credential - it grants nothing on its own, which is why this is P3 and not a secret finding. If this repo is public it does assist an attacker in enumerating role ARNs for cross-account confused-deputy or role-name-guessing attempts. Nothing else in the tree carries it: infra/site.yaml correctly uses `${AWS::AccountId}` throughout. Pre-existing and not in this commit's diff.",
+      "fix": "If the repo is public, replace the literal id in the README heading with a placeholder such as `<account-id>`; the CloudFormation templates already resolve it at deploy time so nothing functional depends on the literal. If the repo is and will stay private, record the decision and close this."
+    },
+    {
+      "category": "security",
+      "file": "infra/site.yaml",
+      "line": 107,
+      "rule": "no-content-security-policy",
+      "severity": "P3",
+      "on_changed_lines": false,
+      "title": "No Content-Security-Policy on the hosted site (defence in depth only, given no innerHTML and no network calls)",
+      "evidence": "infra/site.yaml:107 attaches only `ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03` (AWS Managed-SecurityHeadersPolicy), which supplies HSTS, X-Content-Type-Options, X-Frame-Options and Referrer-Policy but no CSP; `grep -niE \"csp|content-security\" infra/*.yaml index.html` returns no match. Deliberately P3: the app has no innerHTML sink, no eval, no third-party script, no network call and no secret to exfiltrate, so there is no current attack a CSP would block. What it would actually prevent here is containment, not prevention - if a future change introduced an injection sink, or if a build-time dependency were compromised and injected an exfiltration beacon, a `connect-src 'self'` / `script-src 'self'` policy would stop the data leaving the device.",
+      "fix": "Optional hardening. If added, create a CloudFront response-headers policy with roughly `default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`. The `style-src 'unsafe-inline'` is required because src/main.ts:202 sets the bar width through an inline style attribute (`fill.style.width = `${p.percent}%``); omitting it would silently flatten the goal bars."
+    },
+    {
+      "category": "security",
+      "file": "src/macros.ts",
+      "line": 269,
+      "rule": "goal-cap-inconsistent-on-load",
+      "severity": "P3",
+      "on_changed_lines": true,
+      "title": "Goals loaded from storage are capped at MAX_STORED_GRAMS (100000), not the MAX_INPUT_GRAMS (2000) the new goal code assumes",
+      "evidence": "coerceState sanitizes goals with `sanitizeGrams` (src/macros.ts:445-449), which clamps to MAX_STORED_GRAMS = 100_000, while the new `normalizeGoals` (src/macros.ts:269) documents and enforces a MAX_INPUT_GRAMS = 2000 ceiling. A hand-edited localStorage value therefore reaches the new goal-reading code above its stated bound. Measured with the runtime probe: `coerceState({goals:{protein:100000,carbs:100000,fat:100000}})` yields `{\"protein\":100000,\"carbs\":100000,\"fat\":100000}` and `goalCalories(...)` returns `1700000`, so the Goals page renders a 1,700,000 kcal goal and the Today bars read e.g. `0 / 100000 g`. Impact is confined to display: no crash, no pollution, `percent` still clamps to 100, and the state self-heals on the first edit (one `stepCalorieGoal` tap returns `{protein:471,carbs:471,fat:471}`). Only reachable by threat-model actor (a), hostile data already in localStorage, which in a single-user app means the owner editing their own devtools - hence P3.",
+      "fix": "Run the loaded goals through the function that already encodes the invariant: in coerceState, replace the three `sanitizeGrams(g[...])` calls with `normalizeGoals({protein: sanitizeGrams(g[\"protein\"]), carbs: sanitizeGrams(g[\"carbs\"]), fat: sanitizeGrams(g[\"fat\"])})`. That makes the 2000 g / whole-gram invariant hold for stored state as well as typed input, and is a one-line change with an obvious unit test."
+    }
+  ]
+}

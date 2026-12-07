@@ -1,0 +1,37 @@
+{
+  "findings": [
+    {
+      "category": "functionality",
+      "file": "src/main.ts",
+      "line": 173,
+      "rule": "foods-success-leaves-stale-error",
+      "severity": "P2",
+      "on_changed_lines": true,
+      "title": "On the Foods page a success confirmation does not clear that page's role=alert error, so a stale failure message sits beside a fresh success",
+      "evidence": "MEASURED from source (no browser on this machine: no playwright/puppeteer/jsdom in node_modules, no chrome binary, no ~/.cache/ms-playwright). The handoff states 'a page's own error path clears its status first, so an error and a success sentence can never contradict each other'. The converse is implemented on Add and Goals but NOT on Foods. `grep -n 'foodsStatus\\|savedError\\|adjustError' src/main.ts` gives the two Foods success writes with no sibling clear:\n  171:    adjustError.textContent = \"\";          <- #adjust-error, which is inside <section id=\"page-add\">\n  173:    foodsStatus.textContent = addedFoodText(item, dayFor(state, today));\n  187:    foodsStatus.textContent = deletedFoodText(item.name);\n`savedError` is only ever written at 316/325 (set) and 330 (cleared by the save-food submit handler). So the Add-a-food and Delete-a-food handlers clear an error node that lives on a DIFFERENT page and leave #saved-error, the role=alert node on their OWN page, untouched. Verified both nodes are in #page-foods by a section-scoped scan of the real index.html: `page-foods: aria-live nodes=[('foods-status','polite')] role=alert ids=['saved-error']`. Compare the symmetric handling elsewhere: applyStep clears adjustError at 294 before writing addStatus at 297, and both goal reject branches clear goalsStatus at 376/410.\nREPRODUCTION (reasoned, needs a live DOM): open #foods with at least one saved food; expand 'New food'; press 'Save food' with the Name box empty -> #saved-error reads 'Give the food a name.' and #foods-status is empty; now tap the Add button on an existing food -> #foods-status reads 'Added Chicken bowl: 40 g protein, 55 g carbs, 12 g fat. Today 488 kcal.' while #saved-error STILL reads 'Give the food a name.' in --danger. Expected: the error clears. Same with Delete.",
+      "fix": "Clear the Foods page's own error in both handlers and drop the cross-page clear: replace `adjustError.textContent = \"\";` at src/main.ts:171 with `savedError.textContent = \"\";` and add the same line to the delete handler before src/main.ts:187. (adjustError is cleared by applyStep at 294 and by #drink-add at 306 already, so nothing on the Add page regresses.)"
+    },
+    {
+      "category": "functionality",
+      "file": "src/main.ts",
+      "line": 145,
+      "rule": "goal-step-noop-announced-as-saved",
+      "severity": "P3",
+      "on_changed_lines": true,
+      "title": "Above the 8000 kcal cap the calorie '+' button does nothing but still announces 'Goals saved', so the only feedback for a blocked tap is a confirmation",
+      "evidence": "MEASURED by executing the real src/macros.ts (.agent-pipeline/qa/pages-r2-logic.qa.ts, `npx vitest run --config .agent-pipeline/qa/vitest.qa.config.ts`, 24/24 pass):\n  8700 kcal: '+' -> 8700 kcal {\"protein\":300,\"carbs\":1200,\"fat\":300}\n  state unchanged? true | announced: Goals saved: 8700 kcal, 300 g protein, 1200 g carbs, 300 g fat.\nThe cap fix itself is correct and is why this is only a P3: `stepCalorieGoal` returns the identical object above MAX_GOAL_CALORIES (`expect(up).toBe(over)` passes), so '+' no longer lowers the goal. But src/main.ts:388-391 calls `commitGoals(stepCalorieGoal(state.goals, 1))` unconditionally and `commitGoals` ends at src/main.ts:145 with `goalsStatus.textContent = goalsSavedText(state.goals);`, which runs even when `next === state.goals`. The user taps '+', the number does not move, and the polite region says 'Goals saved' with no reason given. Reachable state: the three gram fields each accept up to MAX_INPUT_GRAMS (2000), so typing 1200 into Carbs alone implies 8700 kcal; measured sweep: {2000,2000,2000} = 34000 kcal and 12 consecutive '+' taps leave it at 34000.",
+      "fix": "Make the no-op visible as a no-op in src/main.ts's calorie '+' handler: `const next = stepCalorieGoal(state.goals, 1); if (next === state.goals) { goalsStatus.textContent = \"\"; goalsError.textContent = `Calorie goal is already at the ${MAX_GOAL_CALORIES} kcal maximum.`; return; } commitGoals(next);` — or have commitGoals skip the status write when the object is unchanged."
+    },
+    {
+      "category": "semantics",
+      "file": "index.html",
+      "line": 140,
+      "rule": "foods-save-confirmation-above-fold",
+      "severity": "P3",
+      "on_changed_lines": true,
+      "title": "#foods-status sits above the list, so the 'Saved X.' confirmation for the new-food form is painted off-screen once the list is long enough to scroll",
+      "evidence": "CALCULATED from the real CSS box model, not rendered. #foods-status is the second child of #page-foods, directly under the Foods heading (index.html:140, comment: 'Above the list, not below it'), while #saved-form lives inside <details id=\"saved-new\"> after the list. My layout model (.agent-pipeline/qa/pages-r2-layout.py) gives, at 375x667 with the details collapsed and a 2-line status:\n  5 saved food(s)  scrollHeight 539.8  tab slack  +28.2  FITS\n  6 saved food(s)  scrollHeight 603.0  tab slack  -35.0  SCROLLS by 35.0px\nWith the details EXPANDED the form itself adds ~364px (margin 16 + summary 44 + form 304), so from 2 foods up the page scrolls and the user submitting the form is scrolled to the bottom while 'Saved Oats.' is written at the top. The placement is right for the one-tap Add buttons, which is the case the P1 was about, so this is a nit and not a regression: the newly created <li> is appended as the last row, immediately above <details id=\"saved-new\">, so there is still local visible feedback.",
+      "fix": "Either write the save confirmation into a second line inside the form (next to #saved-error, which is already there) instead of #foods-status, or close the <details> on a successful save so the page scrolls back up to the list and the status line."
+    }
+  ]
+}

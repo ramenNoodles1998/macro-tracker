@@ -1,0 +1,48 @@
+{
+  "findings": [
+    {
+      "category": "functionality",
+      "file": "src/macros.ts",
+      "line": 379,
+      "rule": "goal-step-above-cap",
+      "severity": "P2",
+      "on_changed_lines": true,
+      "title": "Both calorie step buttons collapse the goal when the macro goals already imply more than 8000 kcal, so \"+\" decreases it",
+      "evidence": "stepCalorieGoal passes `goalCalories(goals) + sign * GOAL_CALORIE_STEP` into setCalorieGoal -> splitCalories, which clamps the target to [0, MAX_GOAL_CALORIES] (src/macros.ts:334-336: `Math.round(Math.max(0, Math.min(Number.isFinite(target) ? target : 0, MAX_GOAL_CALORIES)))`). Nothing stops the three macro goals from implying more than 8000 kcal: each macro field accepts up to MAX_INPUT_GRAMS = 2000 g (parseGrams, src/macros.ts:217), so 3 x 2000 g = 34000 kcal is typeable, and a single mistyped field (carbs 2000 instead of 200) already exceeds the cap. Measured against the committed code, compiled with the repo's own tsc and run under node:\n\n  $ node edge.mjs\n  {300,1200,300} kcal 8700\n    step+ -> {\"protein\":276,\"carbs\":1103,\"fat\":276} kcal 8000\n    step- -> {\"protein\":276,\"carbs\":1103,\"fat\":276} kcal 8000\n  typeable max goals: {\"protein\":2000,\"carbs\":2000,\"fat\":2000} -> kcal 34000\n  stepCalorieGoal(+1) from 34000 kcal -> {\"protein\":471,\"carbs\":471,\"fat\":471} kcal 8007\n  stored goal 50000 g -> kcal 200000  step+ -> {\"protein\":2000,\"carbs\":0,\"fat\":0}\n\nSo one tap on #goal-kcal-add at 8700 kcal silently rewrites all three macro goals and drops the goal by 700 kcal; both buttons give the identical result, and \"+\" moves the number down. A sweep of 180 reachable goal states found \"+\" decreased the goal in 106 of them and \"-\" never increased it. The last line also shows the corrupt-data entry path: coerceState clamps stored goals with sanitizeGrams at MAX_STORED_GRAMS = 100000, not MAX_INPUT_GRAMS, so a legacy or corrupt payload loads as 200000 kcal in #goal-kcal. This region is untested: the invariant case at tests/macros.test.ts:510 iterates targets 0..8000 over four starting states whose largest is g(150,200,67) = 2003 kcal, all below the cap. Note research-pages.md D15 only establishes the calorie->grams direction (8000/4 = 2000, so the gram clamp cannot fire from the calorie field); it says nothing about grams->calories exceeding 8000, which is the direction that breaks.",
+      "fix": "In stepCalorieGoal, return `goals` unchanged when `sign === 1 && goalCalories(goals) >= MAX_GOAL_CALORIES` so the button cannot move the goal backwards, and in the sign === -1 branch step from `Math.min(goalCalories(goals), MAX_GOAL_CALORIES)` so \"-\" subtracts 50 from the real total rather than snapping to the cap. Cheaper alternative covering both entry paths: cap the macro goal fields so the implied total cannot exceed MAX_GOAL_CALORIES. Add a unit case starting from g(300, 1200, 300) asserting that \"+\" never lowers goalCalories."
+    },
+    {
+      "category": "functionality",
+      "file": "src/main.ts",
+      "line": 357,
+      "rule": "goal-field-stale-on-reject",
+      "severity": "P2",
+      "on_changed_lines": true,
+      "title": "A rejected goal entry leaves the invalid text in the field, out of sync with stored state, and a route change does not repaint it",
+      "evidence": "Both change handlers return before committing when parsing fails and never restore the field:\n\n  src/main.ts:357-363\n    input.addEventListener(\"change\", () => {\n      const raw = input.value;\n      const grams = raw.trim() === \"\" ? 0 : parseGrams(raw);\n      if (grams === null) {\n        goalsError.textContent = macroGoalError(key);\n        return;\n      }\n\n  src/main.ts:326-331 does the same for #goal-kcal.\n\nrenderGoals() is called from only two places - commitGoals() (src/main.ts:118) and the startup render() (src/main.ts:250) - and showRoute() (src/main.ts:91-99) only toggles `hidden` and `aria-current`, so it never repaints. Reproduction: open #goals, type `abc` over the protein goal, press Tab. The error appears, state.goals.protein stays 150, and the field still reads `abc`. Tap Today, tap Goals: the field still reads `abc` while #protein-goal on Today reads `112 / 150 g`. The displayed four numbers disagree with each other and with state until some other goal edit happens to call commitGoals. That contradicts requirement 1 (\"four values always consistent\") on screen. Not data loss: stored goals are untouched and the next successful commit self-heals the field.",
+      "fix": "Restore the field from state in both reject branches - add `input.value = formatGrams(state.goals[key]);` after setting the macro error and `kcalGoalInput.value = String(goalCalories(state.goals));` after the calorie error - or call `renderGoals()` as the last statement of showRoute so leaving and returning to the page always repaints from state."
+    },
+    {
+      "category": "semantics",
+      "file": "src/main.ts",
+      "line": 322,
+      "rule": "blank-goal-inconsistent",
+      "severity": "P3",
+      "on_changed_lines": true,
+      "title": "An empty field means \"clear the goal\" for the three macros but is an error for calories",
+      "evidence": "The macro handlers treat blank as valid: `const blank = input.value.trim() === \"\"; goalsError.textContent = blank || parseGrams(input.value) !== null ? \"\" : macroGoalError(key);` (src/main.ts:353-354) and the change handler commits 0 for blank (src/main.ts:359). The calorie field has no blank branch: `goalsError.textContent = parseCalories(kcalGoalInput.value) === null ? CALORIE_GOAL_ERROR : \"\";` (src/main.ts:323), and parseCalories returns null for an empty string (src/macros.ts:388: `if (raw.trim() === \"\") return null;`). So selecting all in #goal-kcal and pressing delete - the normal way to retype a number - immediately shows \"Calorie goal must be a whole number between 0 and 8000.\" even though the same gesture on #goal-protein shows nothing, and blurring leaves the box empty with no commit (see goal-field-stale-on-reject).",
+      "fix": "Skip the error while the calorie field is empty: `const raw = kcalGoalInput.value; goalsError.textContent = raw.trim() === \"\" || parseCalories(raw) !== null ? \"\" : CALORIE_GOAL_ERROR;`, and in the change handler treat blank as 0 so it clears every goal, matching the macro fields and setCalorieGoal(g, 0)."
+    },
+    {
+      "category": "semantics",
+      "file": "index.html",
+      "line": 90,
+      "rule": "label-contains-live-total",
+      "severity": "P3",
+      "on_changed_lines": true,
+      "title": "The Add page read-back sits inside the field's <label>, so each input's accessible name changes on every commit",
+      "evidence": "index.html:89-91:\n  <label class=\"adjust-label\" for=\"protein-amount\">\n    Protein <span class=\"adjust-now\" data-key=\"protein\">0 g today</span>\n  </label>\nrenderTotals rewrites those spans on every write (src/main.ts:213-218), so the accessible name of #protein-amount is \"Protein 0 g today\" and becomes \"Protein 25 g today\" after a tap. A label is the field's name, not its value; a screen reader re-announces the whole changing name on focus instead of a stable \"Protein\". Not a WCAG failure - the name still contains the visible label text, satisfying 2.5.3 - but it makes the four fields noisier than they need to be.",
+      "fix": "Move the span out of the label and associate it as a description: keep `<label class=\"adjust-label\" for=\"protein-amount\">Protein</label>`, put `<span class=\"adjust-now\" data-key=\"protein\" id=\"protein-now\">0 g today</span>` next to it, and add `aria-describedby=\"protein-now\"` to the input. The .adjust-now selector in renderTotals needs no change."
+    }
+  ]
+}
