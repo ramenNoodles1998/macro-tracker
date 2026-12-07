@@ -2,6 +2,9 @@
 # automatically when the gate says PASS and CI is green.
 # Manual trigger only: the agents run with tools trusted, so never wire this to
 # pull_request_target, issue comments, or anything an outsider can trigger.
+# The pipeline job runs on the self-hosted runner (label `kiro`) on Roman's WSL machine, as the
+# isolated `kiro-runner` user, using that user's Kiro login. No Kiro key is stored in GitHub.
+# Never make this repo public while a self-hosted runner is attached.
 name: agent-pipeline
 on:
   workflow_dispatch:
@@ -15,7 +18,8 @@ on:
         default: "3"
         type: string
 concurrency:
-  group: agent-pipeline-${{ github.run_id }}
+  group: agent-pipeline
+  cancel-in-progress: false
 permissions:
   contents: write
   pull-requests: write
@@ -23,8 +27,8 @@ permissions:
   actions: write
 jobs:
   pipeline:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    runs-on: [self-hosted, kiro]
+    timeout-minutes: 240
     outputs:
       branch: ${{ steps.branch.outputs.name }}
       decision: ${{ steps.pr.outputs.decision }}
@@ -38,13 +42,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Install review tooling
+      # Kiro CLI, semgrep, gitleaks and Playwright browsers are preinstalled for kiro-runner.
+      - name: Tool check
         run: |
-          npx --yes playwright install --with-deps chromium
-          pipx install semgrep
-          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
-      - name: Install Kiro CLI
-        run: curl -fsSL https://cli.kiro.dev/install | bash && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          kiro-cli --version && semgrep --version && gitleaks version
+          kiro-cli whoami | head -1
       - id: branch
         run: |
           name="agent/run-${{ github.run_number }}"
@@ -54,25 +58,36 @@ jobs:
           git config user.email "kiro-pipeline@users.noreply.github.com"
       - name: Run orchestrator
         env:
-          KIRO_API_KEY: ${{ secrets.KIRO_API_KEY }}
           TASK: ${{ inputs.task }}
           MAX_ROUNDS: ${{ inputs.max_rounds }}
+          SUFFIX: run${{ github.run_number }}
         # The task is passed through an env var, never interpolated into the shell line.
+        shell: bash
         run: |
-          kiro-cli chat --no-interactive --trust-all-tools --agent pipeline-orchestrator \
-            "Task: ${TASK}. Use --max-rounds ${MAX_ROUNDS}. Do not push; the workflow pushes." \
+          # Earlier runs' state is committed under .agent-pipeline/, so every run gets its own
+          # file suffix instead of overwriting gate-1.json etc.
+          kiro-cli chat --no-interactive --trust-all-tools --agent-engine v2 --agent pipeline-orchestrator \
+            "Task: ${TASK}
+
+          Use --max-rounds ${MAX_ROUNDS}. Base branch is main; you are already on the run branch.
+          Name every pipeline file with the suffix -${SUFFIX}: research-${SUFFIX}.md,
+          coder-${SUFFIX}-N.md, findings/*-${SUFFIX}-N.json, gate-${SUFFIX}-N.json,
+          history-${SUFFIX}.json, SUMMARY-${SUFFIX}.md. Never delete or overwrite earlier runs' files.
+          Run reviews only after the coder's commit exists. Do not push; the workflow pushes." \
             | tee .agent-pipeline-run.log
       - name: Push branch and open draft PR
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
           TASK: ${{ inputs.task }}
+          SUFFIX: run${{ github.run_number }}
+        shell: bash
         run: |
-          decision=$(python3 -c "import json,glob;f=sorted(glob.glob('.agent-pipeline/gate-*.json'),key=lambda p:int(p.split('-')[-1][:-5]))[-1];print(json.load(open(f))['decision'])")
+          decision=$(python3 -c "import json,glob,os;s=os.environ['SUFFIX'];f=sorted(glob.glob(f'.agent-pipeline/gate-{s}-*.json'),key=lambda p:int(p.rsplit('-',1)[-1][:-5]))[-1];print(json.load(open(f))['decision'])")
           git push -u origin HEAD
           gh label create "agent:${decision,,}" --color 5319e7 --force
           gh pr create --draft --base main --title "agent: ${TASK:0:60}" \
-            --body-file .agent-pipeline/SUMMARY.md --label "agent:${decision,,}"
+            --body-file ".agent-pipeline/SUMMARY-${SUFFIX}.md" --label "agent:${decision,,}"
           echo "decision=$decision" >> "$GITHUB_OUTPUT"
           echo "url=$(gh pr view --json url -q .url)" >> "$GITHUB_OUTPUT"
   ci:
