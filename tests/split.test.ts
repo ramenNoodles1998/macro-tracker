@@ -5,6 +5,7 @@ import {
   nearestSplitHandle,
   splitHandles,
   splitPercents,
+  BODYBUILDING_SPLIT,
 } from "../src/macros";
 
 describe("macro split bar", () => {
@@ -58,5 +59,16 @@ describe("macro split bar", () => {
 
   it("has nothing to split at 0 kcal", () => {
     expect(goalsFromSplit(0, { a: 30, b: 70 })).toEqual({ protein: 0, carbs: 0, fat: 0 });
+  });
+});
+
+describe("bodybuilding preset", () => {
+  it("is 40 / 40 / 20 of calories", () => {
+    expect(splitPercents(BODYBUILDING_SPLIT)).toEqual({ protein: 40, carbs: 40, fat: 20 });
+  });
+  it("turns 2500 kcal into 250 g protein, 250 g carbs, 56 g fat", () => {
+    const g = goalsFromSplit(2500, BODYBUILDING_SPLIT);
+    expect(g).toEqual({ protein: 250, carbs: 250, fat: 56 });
+    expect(Math.abs(goalCalories(g) - 2500)).toBeLessThanOrEqual(10);
   });
 });

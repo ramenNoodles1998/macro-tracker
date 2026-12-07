@@ -391,33 +391,45 @@ label {
   gap: 0.4rem;
 }
 
-.saved li {
-  display: flex;
-  flex-wrap: wrap;
+/* Every saved-food and log row has the same shape however long the name is: name over its
+   numbers on the left, buttons on the right. The name wraps inside its own column, so nothing
+   is clipped at 320px (WCAG 1.4.10). */
+.saved li,
+.log-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.5rem;
+  column-gap: 0.5rem;
   background: var(--card);
   border-radius: 0.6rem;
   padding: 0.4rem 0.5rem 0.4rem 0.75rem;
 }
 
-/* The row wraps and the name shrinks, so nothing is clipped at 320px (WCAG 1.4.10). */
-.saved .name {
+.row-text {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.saved .name,
+.log-label {
   font-weight: 600;
   min-width: 0;
   overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 
-.saved .macros {
-  flex: 1 1 auto;
-  min-width: 0;
+.meta {
   font-size: 0.85rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-
-.saved li button {
-  flex: 0 0 auto;
+  overflow-wrap: anywhere;
 }
 
 .error {
@@ -461,44 +473,6 @@ label {
   gap: 0.3rem;
 }
 
-.log-entry {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  background: var(--card);
-  border-radius: 0.6rem;
-  padding: 0.4rem 0.5rem 0.4rem 0.75rem;
-  font-size: 0.85rem;
-}
-
-.log-time {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  flex: 0 0 auto;
-}
-
-.log-label {
-  font-weight: 600;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.log-macros {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  flex: 0 1 auto;
-}
-
-/* Foods page: calorie display per saved-food row */
-.saved .item-kcal {
-  flex: 0 0 auto;
-  font-size: 0.85rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Add page: drink hint text with quick-fill button */
 .drink-hint {
   display: flex;
@@ -517,8 +491,16 @@ label {
 
 /* Macro split bar: one bar, three segments, two dividers. Segment colours are backed by
    the P/C/F letters and the "g · %" text beside each field, so colour is never the only cue. */
-.split-label {
+.split-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   margin: 0.2rem 0 0.25rem;
+}
+
+.split-label {
+  margin: 0;
 }
 
 .split {
@@ -603,4 +585,10 @@ label {
 /* No calories to divide yet: the bar still shows the default split, dimmed. */
 .split.is-off {
   opacity: 0.5;
+}
+
+/* Preset button beside the Split label; keeps the 44px tap target. */
+.preset-btn {
+  font-size: 0.85rem;
+  padding: 0 0.75rem;
 }
