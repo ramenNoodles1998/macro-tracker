@@ -1,13 +1,24 @@
 # Macro Counter
 
-Personal, single-user macro counter. Deliberately tiny: one screen, no framework, no accounts,
-no server, no history UI.
+Personal, single-user macro counter. Deliberately tiny: four short pages behind a bottom tab
+bar, no framework, no accounts, no server, no history UI.
 
-Today's protein, carbs, fat and alcohol are four running numbers in grams. Adjust each one with
-+/- (a number never drops below 0), add a saved food or meal with one tap, or add a standard drink
-(14 g of alcohol). Total kcal uses 4/4/9/7 kcal per gram. Set a daily gram goal for the three
-macros to see "consumed / goal" with how much is left or how far over. Alcohol counts toward kcal
-but has no goal.
+**Today** shows protein, carbs, fat and calories as a bar graph against their goals, plus
+alcohol as a number. **Add** has +/- buttons for all four numbers (a number never drops below 0)
+and a one-tap standard drink (14 g of alcohol). **Foods** holds saved foods and meals you can add
+to today with one tap. **Goals** holds four linked values: calories, protein, carbs and fat.
+
+Calories are always derived from grams — 4 kcal/g for protein and carbs, 9 for fat, 7 for
+alcohol. There is no calorie field anywhere, for today or for a goal's total. The calorie *goal*
+is always `4 × protein + 4 × carbs + 9 × fat`, so editing a macro goal moves it immediately.
+Editing the calorie goal works the other way: the new total is split across the three macros in
+proportion to their current share of goal calories, which preserves your ratio, and each macro is
+rounded to whole grams. Because of that rounding the total can settle a few kcal from the number
+you typed; all four numbers still agree with each other exactly. A goal of 0 means "no goal".
+Alcohol counts toward calories but never has a goal.
+
+Each page is one URL hash — `#today`, `#add`, `#foods`, `#goals` — so reload, the back gesture
+and a bookmark all work, and the installed app opens on Today.
 
 The numbers reset at local midnight. Previous days stay in localStorage, but nothing in the UI
 shows them.

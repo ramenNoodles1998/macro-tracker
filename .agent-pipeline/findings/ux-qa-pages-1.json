@@ -1,0 +1,103 @@
+{
+  "findings": [
+    {
+      "category": "functionality",
+      "file": "src/main.ts",
+      "line": 139,
+      "rule": "foods-add-no-visible-feedback",
+      "severity": "P1",
+      "on_changed_lines": true,
+      "title": "Tapping Add on the Foods page changes nothing visible, so a user who taps again silently double-adds the food",
+      "evidence": "Source trace (not clicked - no browser on this machine). The Add button's handler is src/main.ts:139-142: `add.addEventListener(\"click\", () => { adjustError.textContent = \"\"; commit((day) => addItem(day, item)); });`. `commit` (src/main.ts:104-110) calls only `renderTotals()`. Every node `renderTotals` writes is on another page: `kcalEl` = #kcal, `el(`${key}-value`)` = #protein-value/#carbs-value/#fat-value/#alcohol-value, and `renderBar`'s #kcal-goal/#kcal-note/#kcal-bar + the three macro equivalents are all inside `<section id=\"page-today\">`; the `.adjust-now` nodes and `adjustError` (#adjust-error) are inside `<section id=\"page-add\">`. Verified both sections are hidden while on Foods: `python3 -c` over index.html printed `AC6 pages shipped hidden: [('page-today',''),('page-add',' hidden'),('page-foods',' hidden'),('page-goals',' hidden')]`, and showRoute (src/main.ts:86-88) sets `el(`page-${name}`).hidden = name !== route` for all four, with `.page[hidden] { display: none }` at src/style.css:78-80. So with route === \"foods\" the only two pages carrying any total are display:none and the Foods page itself has no node that reflects the change. Reproduction: open #foods, create a food `Bowl P40 C55 F12`, tap Add once - nothing on screen moves; tap Add again because nothing moved; switch to #today and #protein-value reads 80, not 40.",
+      "fix": "Add a `<p class=\"note\" id=\"foods-status\" aria-live=\"polite\">` to #page-foods and write a confirmation from the Add handler, e.g. `foodsStatus.textContent = `Added ${item.name}. Today: ${formatGrams(day.protein)} g protein, ${calories(day)} kcal.``. Only one live region is ever in the accessibility tree at a time because the other pages are `hidden`, so this does not create the competing-live-region problem research-pages.md section 4.2 warns about."
+    },
+    {
+      "category": "semantics",
+      "file": "index.html",
+      "line": 33,
+      "rule": "status-not-announced-off-today",
+      "severity": "P2",
+      "on_changed_lines": true,
+      "title": "The app's only live region sits on the Today page, so no action taken on Add, Foods or Goals is announced to a screen reader",
+      "evidence": "Measured on the served bytes: `curl -s http://localhost:4199/ | grep -o 'aria-live=\"[a-z]*\"' | sort | uniq -c` -> `1 aria-live=\"polite\"`, and that one is `<div class=\"bars\" aria-live=\"polite\">` at index.html:33, inside #page-today. `grep -c 'role=\"alert\"' ` -> 3, all three being error paragraphs (#adjust-error, #saved-error, #goals-error), which only ever carry failures. So the success path is silent: on #add, tapping #protein-add updates `.adjust-now` text inside the `<label>` (src/main.ts:213-218), which changes the input's accessible name rather than emitting a status message, and screen readers do not announce an accessible-name change on an unfocused element while focus sits on the + button. On #goals, every commit repaints the four fields via `renderGoals`, and an input value change is likewise not announced. Reasoned, not measured: no screen reader or browser is available here. This is the WCAG 2.2 SC 4.1.3 (AA) Status Messages pattern.",
+      "fix": "Give #page-add and #page-goals a polite status line of their own (the same mechanism as the foods-add-no-visible-feedback fix) and write one short sentence into it after each successful commit, e.g. `Protein 25 g today, 325 kcal.` Because inactive pages are `hidden`, at most one live region is in the tree at any moment."
+    },
+    {
+      "category": "functionality",
+      "file": "src/style.css",
+      "line": 56,
+      "rule": "goals-page-overflows-375x667",
+      "severity": "P2",
+      "on_changed_lines": true,
+      "title": "Calculated: the Goals page scrolls by roughly 8-28px in an iPhone SE Safari tab, because main reserves 72px for a 53px tab bar",
+      "evidence": "Calculated from the real CSS box model, NOT rendered (no headless browser on this machine). Script: .agent-pipeline/qa/pages-r1-layout.py. The coder handoff compared content height against a 499px budget, but `document.documentElement.scrollHeight` also includes main's own padding-bottom, which is `calc(3.5rem + env(safe-area-inset-bottom, 0px) + 1rem)` = 72px on an SE (src/style.css:56), while the fixed #tabbar occupies 4 + 44 + 4 + 1 = 53px (src/style.css:88-98 and .tab min-height:44px). That is 19px of scroll height beyond the bar, so the real Safari-tab content budget is 568 - 16 (main padding-top) - 72 = 480px, not 499px. Computed content heights at 375px (content width 343px): TODAY 457.1 -> scrollHeight 545.1 (fits, 23px slack); ADD 416.1 -> 504.1 (fits, 64px slack); GOALS h1 46.8 + form 338.9 (4 x .goal-row 70.1 = label 19.72 + row-gap 6.4 + 44px control row, plus 4 x 9.6 gap, plus margin-top 12 and the empty #goals-error's 8px margin) + #goals-hint. #goals-hint is 234 characters at 0.85rem = 13.6px, which is ~50 characters per 343px line, so 5 lines minimum: content 488.3 -> scrollHeight 576.3, i.e. 8px over 568; at 6 lines it is 596.0, i.e. 28px over. Only a 4-line hint (468.6 -> 556.6) fits. Installed/standalone (647px) all three pages fit with 51-143px slack, so this is a Safari-tab-only overflow. Showing #goals-error adds a further ~21px.",
+      "fix": "Two one-line options, either is enough: drop main's padding-bottom to `calc(3.5rem + env(safe-area-inset-bottom, 0px) + 0.5rem)` (recovers 8px) and/or cut #goals-hint by one line - the sentence 'A goal of 0 is off.' can fold into the calorie label or move to a `title`. Then measure for real: open http://localhost:5173/#goals in Safari at 375x667 and read `document.documentElement.scrollHeight` against `window.innerHeight`."
+    },
+    {
+      "category": "functionality",
+      "file": "src/main.ts",
+      "line": 329,
+      "rule": "blank-calorie-goal-false-alert",
+      "severity": "P2",
+      "on_changed_lines": true,
+      "title": "Clearing the calorie-goal field to retype it fires a role=alert error, unlike the three macro fields which tolerate a blank",
+      "evidence": "src/main.ts:329-331: `kcalGoalInput.addEventListener(\"input\", () => { goalsError.textContent = parseCalories(kcalGoalInput.value) === null ? CALORIE_GOAL_ERROR : \"\"; });` and `parseCalories` returns null for blank - executed: `parseCalories(\"\") is null` (see .agent-pipeline/qa/pages-r1-goalmath.qa.ts, 'ok parseCalories(\"\") is null (blank calorie field is an error)'). The macro fields deliberately do the opposite at src/main.ts:357-360: `const blank = input.value.trim() === \"\"; goalsError.textContent = blank || parseGrams(input.value) !== null ? \"\" : macroGoalError(key);`. Reproduction: go to #goals with a calorie goal of 2003, tap #goal-kcal, select all, press delete. #goals-error immediately shows 'Calorie goal must be a whole number between 0 and 8000.' in --danger, and because that paragraph is `role=\"alert\"` (index.html:187) it is an assertive announcement, before the user has typed anything wrong. There is also no way to clear the calorie goal by emptying the field: `change` with a blank value returns without committing (src/main.ts:333-337), so the user must type a literal 0.",
+      "fix": "Mirror the macro-field rule in the `input` handler: `const blank = kcalGoalInput.value.trim() === \"\"; goalsError.textContent = blank || parseCalories(kcalGoalInput.value) !== null ? \"\" : CALORIE_GOAL_ERROR;`. Optionally treat a blank field on `change` as 0, the same way the macro `change` handler already does (`raw.trim() === \"\" ? 0 : parseGrams(raw)`)."
+    },
+    {
+      "category": "functionality",
+      "file": "src/main.ts",
+      "line": 281,
+      "rule": "food-name-silent-truncation",
+      "severity": "P2",
+      "on_changed_lines": false,
+      "title": "A long saved-food name is stored and displayed in full, then silently truncated to 80 characters on the next load",
+      "evidence": "Pre-existing (both lines are unchanged by this commit), surfaced by the owner's AC4 check 'try a name containing a tag and an emoji and 40+ characters'. The submit handler applies no length cap: `grep -n 'field(savedForm, \"name\")' src/main.ts` -> `281:  const name = field(savedForm, \"name\").trim();`, and `grep -c maxlength index.html` -> `0`. The read path does cap: `grep -n 'slice(0, 80)' src/macros.ts` -> `413:  return typeof value === \"string\" ? value.trim().slice(0, 80) : \"\";`. Executed round-trip (.agent-pipeline/qa/pages-r1-userdata.qa.ts): typed name `<img src=x onerror=alert(1)>(pizza emoji) + 120 x A`, length 151 -> `name after reload length: 80`, `truncated? true`. No injection: `grep -rn 'innerHTML|outerHTML|insertAdjacentHTML|document.write' src/` -> none, and `savedRow` uses `name.textContent = item.name` (src/main.ts:123) plus `setAttribute(\"aria-label\", ...)`, so the tag and the emoji render as literal text and `.saved .name { overflow-wrap: anywhere }` with `.saved li { flex-wrap: wrap }` keeps the row from clipping at 320px.",
+      "fix": "Cap at the same boundary on the way in so what is shown is what is stored: add `maxlength=\"80\"` to `<input name=\"name\">` in index.html and `.slice(0, 80)` to the handler's `name`, or surface the limit with the existing #saved-error copy."
+    },
+    {
+      "category": "functionality",
+      "file": "src/macros.ts",
+      "line": 307,
+      "rule": "legacy-decimal-goal-disagrees",
+      "severity": "P3",
+      "on_changed_lines": true,
+      "title": "A goal stored with a half-gram by the previous UI makes the four displayed goal numbers disagree by 0.5 kcal until the first edit",
+      "evidence": "Executed (.agent-pipeline/qa/pages-r1-userdata.qa.ts): `fat shown \"60.5\" -> #goal-kcal=1945, exact=1944.5, agree=false` and `fat shown \"66.5\" -> #goal-kcal=1999, exact=1998.5, agree=false`. `goalCalories` rounds (src/macros.ts:307-313) while `renderGoals` writes `formatGrams(state.goals[key])` (src/main.ts:196), so the field shows 60.5 and the calorie field shows a total that is not 4p + 4c + 9f. The old UI's `parseGrams` allowed one decimal, so a v2 record written before this commit can hold such a value; `normalizeGoals` only runs on the first Goals-page edit. Whole-gram goals always agree exactly: 66 target/start combinations through `setCalorieGoal` and all `setMacroGoal`/stepper combinations were executed and `goalCalories(next) === 4p + 4c + 9f` held in every case.",
+      "fix": "Run the existing `normalizeGoals` once at load, e.g. `state.goals = normalizeGoals(state.goals)` in `coerceState`'s goals branch (src/macros.ts:437-444), so a legacy decimal is rounded before it is ever displayed."
+    },
+    {
+      "category": "semantics",
+      "file": "index.html",
+      "line": 86,
+      "rule": "adjust-label-contains-value",
+      "severity": "P3",
+      "on_changed_lines": true,
+      "title": "The Add-page inputs are named 'Protein 25 g today', mixing the field label with the running total",
+      "evidence": "index.html:86-89: `<label class=\"adjust-label\" for=\"protein-amount\">Protein <span class=\"adjust-now\" data-key=\"protein\">0 g today</span></label>`. The whole label is the input's accessible name, and `renderTotals` rewrites the span (src/main.ts:213-218), so a screen reader reads the field as 'Protein 25 g today, edit text' even though 25 is today's total, not the field's value. Reasoned from the markup; no screen reader available here.",
+      "fix": "Keep `for=\"protein-amount\"` on a label containing only 'Protein' and move the read-back outside it, e.g. a sibling `<span class=\"adjust-now\" aria-hidden=\"true\">` plus the per-page status line proposed in status-not-announced-off-today."
+    },
+    {
+      "category": "semantics",
+      "file": "index.html",
+      "line": 166,
+      "rule": "calorie-step-aria-label-overstates",
+      "severity": "P3",
+      "on_changed_lines": true,
+      "title": "The calorie +/- buttons announce 'by 50' but the derived total moves by up to 54 kcal",
+      "evidence": "index.html:166-167 label the buttons 'Decrease calorie goal by 50' / 'Increase calorie goal by 50'. Executed: `stepCalorieGoal({protein:150,carbs:200,fat:67}, 1)` -> `{protein:154,carbs:205,fat:69}` = 2057 kcal, i.e. asked for 2053 and got 2057 (.agent-pipeline/qa/pages-r1-goalmath.qa.ts, 'ok calorie step is ~50 kcal'). That is the documented whole-gram rounding (worst measured drift across the sweep was 7 kcal) and #goals-hint explains it, but the button's accessible name states an exact amount the control does not deliver.",
+      "fix": "Soften the two aria-labels to 'Raise calorie goal by about 50' / 'Lower calorie goal by about 50', matching the #goals-hint wording."
+    },
+    {
+      "category": "semantics",
+      "file": "index.html",
+      "line": 33,
+      "rule": "live-region-reannounce-on-route",
+      "severity": "P3",
+      "on_changed_lines": true,
+      "title": "Un-hiding the Today page may make a screen reader re-announce all four bars on every switch to Today",
+      "evidence": "`showRoute` toggles `el(`page-${name}`).hidden` (src/main.ts:86), and `<div class=\"bars\" aria-live=\"polite\">` (index.html:33) is inside #page-today, so the live region goes from out-of-tree to in-tree on every navigation to #today. Several screen readers treat that transition as a content change and read the whole region, which here is four bar labels plus the alcohol line. Reasoned from known AT behaviour; not measured, no screen reader available.",
+      "fix": "If a real device confirms the chatter, move `aria-live=\"polite\"` off the container and onto a single short summary node that `renderTotals` writes (for example a `#today-status` line carrying 'Protein 112 of 150 g, 38 g left'), leaving the four `role=\"img\"` bars as static labelled graphics."
+    }
+  ]
+}

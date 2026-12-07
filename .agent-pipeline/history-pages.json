@@ -1,0 +1,12 @@
+[
+  {
+    "round": 1,
+    "blocking": [
+      "functionality|src/main.ts|foods-add-no-visible-feedback"
+    ]
+  },
+  {
+    "round": 2,
+    "blocking": []
+  }
+]

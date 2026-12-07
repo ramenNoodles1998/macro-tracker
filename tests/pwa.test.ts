@@ -204,3 +204,104 @@ describe("src/main.ts service worker registration", () => {
     expect(mainSrc).toContain(".catch(");
   });
 });
+
+describe("src/style.css: bottom tab bar", () => {
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  it("pins the bar to the bottom and clears the home indicator", () => {
+    const tabbar = rule("#tabbar");
+    expect(tabbar).toContain("position: fixed");
+    expect(tabbar).toContain("inset: auto 0 0 0");
+    expect(tabbar).toContain("padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px))");
+  });
+
+  it("keeps every tab at a 44px tap target", () => {
+    expect(rule(".tab")).toContain("min-height: 44px");
+  });
+
+  it("lets page content clear the fixed bar", () => {
+    const main = rule("main");
+    expect(main).toContain("padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px)");
+  });
+
+  it("hides an inactive page outright", () => {
+    expect(rule(".page[hidden]")).toContain("display: none");
+  });
+
+  it("shows where focus landed after a route change", () => {
+    expect(rule(".page-title:focus-visible")).toContain("outline:");
+  });
+});
+
+describe("src/style.css: goal bars", () => {
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  it("signals over-goal with a pattern as well as a colour", () => {
+    const over = rule(".bar.over .bar-fill");
+    expect(over).toContain("var(--over)");
+    expect(over).toContain("repeating-linear-gradient");
+  });
+
+  it("marks an unset goal with a dashed track rather than a colour", () => {
+    expect(rule('.bar[data-goal="unset"]')).toContain("border-style: dashed");
+  });
+
+  it("starts the fill empty and clips it to the track", () => {
+    expect(rule(".bar-fill")).toContain("width: 0%");
+    expect(rule(".bar")).toContain("overflow: hidden");
+  });
+
+  it("animates nothing", () => {
+    expect(css).not.toContain("@keyframes");
+    expect(css).not.toContain("transition:");
+  });
+});
+
+describe("src/style.css: the Goals page inside an iPhone SE viewport", () => {
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  /*
+   * A Safari tab at 375x667 leaves about 568px of visible height and the fixed tab bar
+   * costs 4 + 44 + 4 + 1 = 53px. Reserving 3.5rem + 1rem = 72px for a 53px bar, plus a
+   * stacked label on each of the four goal rows, put the page 8-28px over. 3.5rem +
+   * 0.5rem = 64px still clears the bar by 11px, and a one-line goal row saves 26px each.
+   */
+  it("reserves only what the tab bar costs", () => {
+    expect(rule("main")).toContain("padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px) + 0.5rem)");
+  });
+
+  it("keeps a goal label on the same line as its field", () => {
+    expect(rule(".goal-row")).toContain("grid-template-columns: 4.5rem 1fr auto auto auto");
+    expect(rule(".goal-label")).not.toContain("grid-column");
+  });
+
+  it("keeps the hint short enough to wrap in four lines at 375px", () => {
+    const hint = /<p class="note" id="goals-hint">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "";
+    const text = hint.trim().replace(/\s+/g, " ");
+    // About 50 characters fit on a 343px line at 0.85rem.
+    expect(text.length).toBeLessThanOrEqual(200);
+    // The rounding disclosure is an owner requirement and must survive any copy trim.
+    expect(text).toContain("a few kcal from the number you typed");
+  });
+
+  it("collapses an empty status line without taking it out of the a11y tree", () => {
+    const status = rule(".status");
+    expect(status).toContain("min-height: 1.2em");
+    expect(rule(".status:empty")).toContain("min-height: 0");
+    // display:none would stop a screen reader registering the region before the text lands.
+    expect(status).not.toContain("display: none");
+    expect(status).not.toContain("visibility: hidden");
+  });
+});
