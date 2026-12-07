@@ -356,3 +356,16 @@ describe("Foods page calorie display", () => {
     expect(mainSrc).toContain("calories(item)");
   });
 });
+
+describe("goal sliders compute every drag step from the drag-start goals", () => {
+  const main = mainSrc;
+  it("slider input handlers use the drag snapshot, not the last rounded state", () => {
+    expect(main).toContain("setCalorieGoal(fromDragBase(), Number(kcalGoalSlider.value))");
+    expect(main).toContain("setMacroGoalAnchored(fromDragBase(), key, Number(slider.value))");
+  });
+  it("a drag ends on change and a new touch starts fresh", () => {
+    expect(main).toContain('kcalGoalSlider.addEventListener("change", endDrag)');
+    expect(main).toContain('slider.addEventListener("change", endDrag)');
+    expect(main).toContain('slider.addEventListener("pointerdown", endDrag)');
+  });
+});
