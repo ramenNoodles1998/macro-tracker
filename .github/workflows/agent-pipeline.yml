@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: What to build or fix
+        description: "What to build or fix, in a sentence or more (e.g. 'Add a reset-today button on the Add page')"
         required: true
         type: string
       max_rounds:
@@ -42,6 +42,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check the task
+        env:
+          TASK: ${{ inputs.task }}
+        run: |
+          words=$(wc -w <<<"$TASK")
+          if [ "$words" -lt 4 ]; then
+            echo "::error::The task is only $words word(s): '$TASK'. Describe what to build or fix in a sentence."
+            exit 1
+          fi
       # Kiro CLI, semgrep, gitleaks and Playwright browsers are preinstalled for kiro-runner.
       - name: Tool check
         run: |
@@ -62,19 +71,39 @@ jobs:
           MAX_ROUNDS: ${{ inputs.max_rounds }}
           SUFFIX: run${{ github.run_number }}
         # The task is passed through an env var, never interpolated into the shell line.
+        # Kiro can throttle mid-run. Pipeline state lives in files, so a retry resumes instead
+        # of starting over. Up to 4 attempts with growing waits; non-throttle errors fail at once.
         shell: bash
         run: |
-          # Earlier runs' state is committed under .agent-pipeline/, so every run gets its own
-          # file suffix instead of overwriting gate-1.json etc.
-          kiro-cli chat --no-interactive --trust-all-tools --agent-engine v2 --agent pipeline-orchestrator \
-            "Task: ${TASK}
+          prompt="Task: ${TASK}
 
           Use --max-rounds ${MAX_ROUNDS}. Base branch is main; you are already on the run branch.
           Name every pipeline file with the suffix -${SUFFIX}: research-${SUFFIX}.md,
           coder-${SUFFIX}-N.md, findings/*-${SUFFIX}-N.json, gate-${SUFFIX}-N.json,
           history-${SUFFIX}.json, SUMMARY-${SUFFIX}.md. Never delete or overwrite earlier runs' files.
-          Run reviews only after the coder's commit exists. Do not push; the workflow pushes." \
-            | tee .agent-pipeline-run.log
+          Run reviews only after the coder's commit exists. Do not push; the workflow pushes."
+          resume="
+
+          RESUME: a previous attempt of this exact run was interrupted by service throttling.
+          Read .agent-pipeline/round, the -${SUFFIX} files, and git log, then continue from the
+          first stage that has not finished. Do not redo finished stages. Re-run any stage whose
+          output file is missing or invalid."
+          for attempt in 1 2 3 4; do
+            p="$prompt"; [ "$attempt" -gt 1 ] && p="$prompt$resume"
+            set +e
+            kiro-cli chat --no-interactive --trust-all-tools --agent-engine v2 \
+              --agent pipeline-orchestrator "$p" 2>&1 | tee -a .agent-pipeline-run.log
+            rc=${PIPESTATUS[0]}
+            set -e
+            [ "$rc" -eq 0 ] && exit 0
+            if ! tail -n 20 .agent-pipeline-run.log | grep -qi "throttl"; then
+              echo "::error::Orchestrator failed (exit $rc), not a throttling error."; exit "$rc"
+            fi
+            wait=$((attempt * 120))
+            echo "::warning::Kiro throttled the run (attempt $attempt). Waiting ${wait}s, then resuming."
+            sleep "$wait"
+          done
+          echo "::error::Still throttled after 4 attempts."; exit 1
       - name: Push branch and open draft PR
         id: pr
         env:
