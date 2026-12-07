@@ -1,0 +1,141 @@
+{
+  "round": 1,
+  "decision": "PASS",
+  "next_round": null,
+  "blocking": [],
+  "backlog": [
+    {
+      "category": "ux",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 265,
+      "rule": "focus-after-delete-wrong-visible-row",
+      "title": "focusAfterDelete now indexes visible rows with a full-array index, so a delete during a search focuses the wrong row",
+      "evidence": "The fix at src/main.ts:265 narrows the query to visible rows:\n  const buttons = savedList.querySelectorAll(\":scope > li:not([hidden]) button.remove\");\nbut the index it is called with is still an index into the whole array - src/main.ts:232: `const row = state.saved.findIndex((s) => s.id === item.id);`. Reproduction, traced through the code: state.saved = [A,B,C,D,E] (rendered in array order by renderSaved, src/main.ts:'savedList.replaceChildren(...state.saved.map(savedRow))'); a query matching only C, D and E hides A and B. Delete C -> row = 2. renderSaved() runs first (line 235) and calls applySearch(), so visible rows are now D and E, buttons.length = 2. focusAfterDelete(2) -> Math.min(2, 1) = 1 -> buttons[1] = E's Delete button. The row that took C's place is D, at visible index 0. Focus lands one row too far. This is still strictly better than the base commit, where the symptom was real: at 318a1f6 the query was `\"button.remove\"` (all rows), so with a query matching only A, deleting A gave buttons = [B,C,D,E] all hidden, min(0,3) = 0, and .focus() on a display:none element no-ops and drops focus to <body>. That case is fixed (buttons is empty, so savedHeading.focus() runs). The residual defect never loses focus, it only misplaces it, which is why this is not a blocker. I COULD NOT EXECUTE this as a DOM test: vitest runs in node with no jsdom/happy-dom installed.",
+      "suggested_fix": "Compute the index among the rows the search is showing before the delete, e.g. pass `[...savedList.querySelectorAll(\":scope > li:not([hidden])\")].indexOf(li)` captured in the click handler, instead of `state.saved.findIndex`.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "accessibility",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 942,
+      "rule": "live-region-text-set-while-hidden",
+      "title": "Offline notice sets its text while the region is display:none, the pattern this repo already recorded as not announcing",
+      "evidence": "src/main.ts:942-943 writes the text first and unhides second:\n  942  paintConnection(\"offline\");\n  943  offlineNotice.hidden = false;\nBoth statements run in one task, and src/style.css:117-119 is `#offline-notice[hidden] { display: none }`, so the role=\"status\" region is outside the accessibility tree at the moment its content is written. The repo's own measured rule says this does not announce - src/style.css:281-283, written for the four per-page status lines: \"Collapsed to nothing while empty, but never display:none: a region a screen reader cannot see when the page opens is a region it will not announce when the text arrives.\" AGENTS.md carries the same bullet. The new notice uses exactly the ordering that rule forbids. The success path at src/main.ts:954-955 shows the author knew the ordering matters there, but the offline path was left inverted. I COULD NOT EXECUTE an AT test: there is no browser and no screen reader on this machine (node_modules/.bin holds only nanoid, rolldown, tsc, vite, vitest; no playwright, no @axe-core), so this is read from the code and the repo's own recorded measurement, not from VoiceOver. Visually the notice is unaffected.",
+      "suggested_fix": "Unhide first, then write the text one frame later, so the region is registered before the mutation: `offlineNotice.hidden = false; requestAnimationFrame(() => paintConnection(\"offline\"));`. Keep the initial markup text so a no-JS/first-paint offline load still reads correctly.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 954,
+      "rule": "restored-outcome-never-shown",
+      "title": "A successful Reconnect never shows its \"Back online.\" text, and the comment claiming otherwise is wrong",
+      "evidence": "src/main.ts:954-956 inside the promise continuation:\n  954  // Written while the region is still visible, so it is announced before it goes.\n  955  paintConnection(\"restored\");\n  956  offlineNotice.hidden = true;\nBoth statements are synchronous in the same task, so the browser's rendering steps never run between them: the string \"Back online.\" (src/macros.ts:446) is assigned and removed from the box tree before a single paint. The comment's claim is therefore false on both counts - nothing is painted and the a11y-tree mutation is coalesced with the node's removal. Net effect against acceptance criterion 6 (\"the outcome is reported as TEXT\"): the FAILURE outcome is reported as text (\"Still no connection. Entries still save on this phone.\", visible, in a live region that is already registered, so this half works), while the SUCCESS outcome is reported by nothing but the banner vanishing. `connectionNoticeText(\"restored\")` is unit-tested in tests/macros.test.ts but is unobservable in the shipped UI. Partial mitigation: focus moves to the page heading (src/main.ts:958), so a screen-reader user hears \"Today, heading\" and has to infer the probe succeeded. I COULD NOT EXECUTE this in a browser; it follows from the HTML spec's event-loop ordering (rendering happens after the task, not between two statements).",
+      "suggested_fix": "Either hold the restored line briefly before hiding (`paintConnection(\"restored\"); window.setTimeout(() => { offlineNotice.hidden = true; el(HEADING_OF[routeFrom(location.hash)]).focus(); }, 1500)`), or drop the \"restored\" state and its copy and move focus straight to the heading, so the tested string and the shipped behaviour agree.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "functionality",
+      "severity": "P2",
+      "file": "src/main.ts",
+      "line": 955,
+      "rule": "restored-text-never-rendered",
+      "title": "The \"Back online.\" line is written and hidden in the same task, so no user ever perceives it",
+      "evidence": "src/main.ts:955-956 is `paintConnection(\"restored\"); offlineNotice.hidden = true;` \u2014 two synchronous statements in the same task. `#offline-notice[hidden] { display: none }` (src/style.css:117-119) means the text is never painted, and a live-region change whose container is display:none by the time the a11y tree is updated is not announced; AGENTS.md records exactly this trap (\"a region the screen reader never registered will not announce the text when it arrives\"). The comment on src/main.ts:954 claims the opposite (\"Written while the region is still visible, so it is announced before it goes\"), and src/main.ts:958 then moves focus to the page heading, whose name VoiceOver will announce instead. `connectionNoticeText(\"restored\")` is therefore exercised only by tests/macros.test.ts:1194 and by nothing in the running app, while the two states that are perceivable (`checking`, `failed`) are written while the strip is visible and do work. Net effect: a successful Reconnect reports its outcome only by the strip disappearing. The research plan asked for this exact ordering (AC9, .agent-pipeline/research-r20261207-125204.md:644-649), so this is an inherited plan defect, not a coder deviation \u2014 hence P2, not blocking.",
+      "suggested_fix": "Either hide the strip one task later (`window.setTimeout(() => { offlineNotice.hidden = true; }, 0)` or a short visible dwell \u2014 a one-shot timer is not polling and needs no CSS transition, which the suite forbids), or drop the `restored` state and let the strip vanish silently, deleting the now-unreachable sentence and its tests. Also fix the comment on src/main.ts:954 either way.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "qa",
+      "severity": "P2",
+      "file": "tests/markup.test.ts",
+      "line": 440,
+      "rule": "probe-resolve-invariant-untested",
+      "title": "The \"resolve, not response.ok\" invariant is asserted against the wrong slice, so nothing guards it",
+      "evidence": "tests/markup.test.ts:435-441 names the invariant (\"judges the probe by whether it resolves\") but slices `mainSrc` from `offlineRetry.addEventListener(\"click\"` (src/main.ts:947) to the next `});` and asserts `not.toContain(\"response.ok\")` on that slice. `response.ok` could only ever appear in `originAnswers` (src/main.ts:899-915), which is above the slice, so the assertion is vacuously true no matter what the probe does. The code itself is correct \u2014 src/main.ts:905-910 `await fetch(...); return true;` with a bare `catch { return false; }`, so a 404 or 405 counts as online, which is the required behaviour \u2014 but changing it to `return (await fetch(...)).ok` would break the feature on any host that answers 405 to HEAD and no test would fail. The adjacent cases are real: `method: \"HEAD\"`, `cache: \"no-store\"`, `AbortController`, `manifest.webmanifest?probe=` are all pinned (lines 428-433), and `npm run check:sw` \"ignores non-GET\" covers the worker side (19/19 observed).",
+      "suggested_fix": "Slice `async function originAnswers(` to the next column-0 `\\n}` (the pattern already used for `askWorkerForUpdate` at line 452) and assert on that body: `not.toContain(\"response.ok\")`, `not.toContain(\".status\")`, `toContain(\"return true\")`, and `toContain(\"catch\")`. Keep the `navigator.onLine` assertion on the handler slice where it belongs.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": ".agent-pipeline/round",
+      "line": 1,
+      "rule": "pipeline-state-file-committed",
+      "title": "The feature commit touches the orchestrator-owned round file",
+      "evidence": "`git diff 318a1f61 -- .agent-pipeline/round` shows commit 75f0774 rewriting the file from `1` (no trailing newline) to `1\\n`; `git status --porcelain` then reports `M .agent-pipeline/round` because the orchestrator's own copy differs again. Content is unchanged, so nothing is broken, but pipeline state is explicitly the orchestrator's to write and a feature commit should not carry it.",
+      "suggested_fix": "Leave `.agent-pipeline/round` out of future commits (`git checkout -- .agent-pipeline/round` before committing); no action needed on this commit.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": ".github/workflows/deploy.yml",
+      "line": 31,
+      "rule": "mutable-action-tag",
+      "title": "CI actions are referenced by mutable major-version tags rather than commit SHAs (pre-existing, not touched by this diff)",
+      "evidence": "Scanner I ran: `semgrep --config p/javascript --config p/typescript --config p/secrets --config p/xss --config p/owasp-top-ten --metrics=off .` -> 290 rules, 82 files, 7 findings, ALL of them this one rule (yaml.github-actions.security.github-actions-mutable-action-tag), and NONE in the files this diff changed. Exact flagged lines: .github/workflows/agent-pipeline.yml:37 `- uses: actions/checkout@v4`, :40 `- uses: actions/setup-node@v4`, ci.yml:18 and :21 the same two, deploy.yml:24, :25 and :31 `- uses: aws-actions/configure-aws-credentials@v4`. `git diff --name-only 318a1f61..HEAD | grep -c '^\\.github/'` returns 0, so this round touched no workflow file. deploy.yml:31 is the one that matters most because that job assumes an AWS deploy role, so a retagged v4 would run with those credentials. Prior rounds already tracked this under the same slug at P3 (.agent-pipeline/findings/security-pages-1.json).",
+      "suggested_fix": "Out of scope for this task; keep as a standing follow-up. If addressed later, pin each third-party action to a full commit SHA with the version in a trailing comment, e.g. `uses: aws-actions/configure-aws-credentials@<40-char-sha> # v4.0.2`, and prioritise deploy.yml:31 over the checkout/setup-node uses.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "index.html",
+      "rule": "no-content-security-policy",
+      "title": "No Content-Security-Policy is declared; defence in depth only, and this diff does not make it worse (pre-existing)",
+      "evidence": "`grep -rn 'Content-Security-Policy\\|http-equiv' index.html public/` returns no match. This round adds the app's first page-level `fetch()` (src/main.ts:904), which is why I re-checked it. Impact here is genuinely minimal and I am not inflating it: `grep -rnE 'innerHTML|outerHTML|insertAdjacentHTML|document\\.write|\\beval\\s*\\(|new Function' src/ index.html` returns NONE, so there is no injection sink for a CSP to backstop; `grep -rnoE 'https?://[A-Za-z0-9._/-]+' src/ index.html` and the same grep over the built `dist/assets/index-*.js` both return nothing, so there is no external origin to restrict; and the app has no server, no accounts, no cookies and no secrets. Tracked under this same slug at P3 in .agent-pipeline/findings/security-pages-1.json and security-iphone-1.json.",
+      "suggested_fix": "Leave as a follow-up. If the site ever gains a hosting layer, send a response header such as `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'` rather than adding a meta tag, since the probe, the worker and all assets are already same-origin and would satisfy it unchanged.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "index.html",
+      "line": 35,
+      "rule": "duplicated-notice-copy",
+      "title": "The offline sentence is hard-coded in index.html as well as macros.ts, and is unreachable markup",
+      "evidence": "index.html:35 ships `<p id=\"offline-text\">No connection. Entries still save on this phone.</p>`, byte-identical to `CONNECTION_TEXT.offline` at src/macros.ts:443. `syncConnection()` (src/main.ts:937-944) always calls `paintConnection(\"offline\")` before clearing `hidden`, and it runs at module eval (src/main.ts:977), so the markup copy can never be displayed \u2014 it is a second home for a string the task required to live only in `macros.ts`. tests/markup.test.ts:412-416 pins the literal in the markup and tests/macros.test.ts:1191 pins it in `macros.ts`, so the two can be edited apart without any test failing, which is precisely what AC13 (research-r20261207-125204.md:682-685, \"index.html's shipped copy equals connectionNoticeText(\\\"offline\\\")\") asks to be true.",
+      "suggested_fix": "Either ship `<p id=\"offline-text\"></p>` empty (the strip is hidden until `paintConnection` fills it, so nothing is lost), or keep the literal and make tests/markup.test.ts import `connectionNoticeText` and assert `notice.includes(connectionNoticeText(\"offline\"))` so a change in one file fails the other.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "src/macros.ts",
+      "line": 470,
+      "rule": "empty-state-copy-split",
+      "title": "One of three sibling empty-state sentences moved to macros.ts; the other two stayed inline, duplicating \"No foods match.\"",
+      "evidence": "src/macros.ts:468-471 `builderEmptyText` returns `\"No foods match.\"`, and src/main.ts:643 still builds the saved-list message inline with the same literal: `savedEmpty.textContent = searching && state.saved.length > 0 ? \"No foods match.\" : \"Nothing saved yet.\";` (line 642 does the same for meals). The three messages are set three lines apart in the same function, so the boundary now runs through the middle of one behaviour: the same sentence exists in two files and the sibling lists keep copy in the DOM layer that the task asked to live in `macros.ts`. The behaviour change itself is right \u2014 src/main.ts:637-639 now uses the builder's filter count, which fixes the real symptom (a query matching no food previously left the builder with an empty list and no message).",
+      "suggested_fix": "Follow-up only: give the meal and food lists the same treatment (`listEmptyText(kind, count, query)` or two more small pure functions) so all three sentences come from `macros.ts` and the literal exists once.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "src/macros.ts",
+      "line": 470,
+      "rule": "duplicate-no-match-copy",
+      "title": "\"No foods match.\" now exists twice: once in macros.ts and once still inlined in the DOM layer",
+      "evidence": "This round's fix 8 moved rejected-field sentences into src/macros.ts specifically so UI copy is not built in the DOM layer, but the new builderEmptyText at src/macros.ts:470 hard-codes a literal that src/main.ts:643 still builds inline for the sibling list: `savedEmpty.textContent = searching && state.saved.length > 0 ? \"No foods match.\" : \"Nothing saved yet.\";`. Two copies of the same user-facing sentence in two layers will drift. Nit only: both currently render identically, and src/main.ts:643 is an unchanged line, so the duplication is only newly introduced on the macros.ts side.",
+      "suggested_fix": "Give the foods list the same treatment in a follow-up: one exported helper in macros.ts that both the list and the builder call for their empty copy.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "semantic",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 933,
+      "rule": "online-flag-comment-inverted",
+      "title": "Comment says navigator.onLine is \"trusted only for a false\" while the code trusts a true to hide the notice",
+      "evidence": "src/main.ts:933-935 reads \"`navigator.onLine` is trusted only for a `false`\", but src/main.ts:939-940 is `if (navigator.onLine) { offlineNotice.hidden = true; }` \u2014 a bare `true` from the flag is what dismisses the strip, with no probe involved. The reverse case is also unhandled: a probe that resolves while `navigator.onLine` is still `false` hides the strip at src/main.ts:956, and because no `offline` event will fire (the flag never changed) the strip stays hidden until the next `visibilitychange` (src/main.ts:971-973). Low impact \u2014 a resolving fetch with the flag at `false` is a transient state \u2014 but the comment points a future maintainer at the opposite rule from the one the code follows.",
+      "suggested_fix": "Reword to what the code does: the flag's `false` is the only thing that shows the strip, its `true` hides it, and the probe exists because a `true` does not prove the origin answers. Optionally call `syncConnection()` after a successful probe instead of setting `hidden` directly, so the flag and the UI cannot disagree.",
+      "on_changed_lines": true
+    }
+  ],
+  "escalation_reasons": [],
+  "notes": []
+}
