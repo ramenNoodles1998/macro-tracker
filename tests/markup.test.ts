@@ -51,6 +51,9 @@ const REQUIRED_IDS = [
   "meal-builder-empty",
   "meal-total",
   "meal-error",
+  "offline-notice",
+  "offline-text",
+  "offline-retry",
 ];
 
 describe("index.html element contract", () => {
@@ -372,5 +375,127 @@ describe("goal drags compute every step from the drag-start goals", () => {
   it("the split bar holds calories at their drag-start value", () => {
     expect(main).toContain("goalsFromSplit(splitDrag.kcal, splitDrag.handles)");
     expect(main).toContain("setPointerCapture");
+  });
+});
+
+/*
+ * One connection notice for the whole app. It sits outside the four page sections, so
+ * it cannot be lost by changing page and there is nothing to keep in sync. It announces
+ * through the status role, which is an implicit polite region: a literal live-region
+ * attribute would break the per-page counts pinned above.
+ */
+describe("the connection notice", () => {
+  const notice = html.slice(html.indexOf('id="offline-notice"'), html.indexOf("</div>", html.indexOf('id="offline-notice"')));
+
+  it("sits outside every page section, so all four pages show it", () => {
+    expect(html.indexOf('id="offline-notice"')).toBeLessThan(html.indexOf('id="page-today"'));
+    for (const route of ROUTES) {
+      const at = html.indexOf(`id="page-${route}"`);
+      expect(html.slice(at, html.indexOf("</section>", at))).not.toContain("offline-notice");
+    }
+  });
+
+  it("ships hidden and polite without adding a live-region attribute", () => {
+    expect(html).toContain('<div id="offline-notice" role="status" hidden>');
+    expect(count(html, 'role="status"')).toBe(1);
+    expect(notice).not.toContain("aria-live");
+    expect(notice).not.toContain('class="status"');
+    expect(notice).not.toContain('role="alert"');
+  });
+
+  it("leaves the pinned per-page region counts exactly as they were", () => {
+    expect(count(html, "aria-live=")).toBe(4);
+    expect(count(html, 'class="status"')).toBe(4);
+    expect(count(html, 'role="alert"')).toBe(4);
+  });
+
+  it("ships the same sentence macros.ts would produce, plus a Reconnect button", () => {
+    expect(notice).toContain("No connection. Entries still save on this phone.");
+    expect(notice).toContain(">Reconnect<");
+    expect(notice).toContain('type="button"');
+  });
+
+  it("adds no fifth page, route or tab", () => {
+    expect(count(html, 'class="tab"')).toBe(4);
+    expect(count(html, "<section")).toBe(5); // four pages plus the today-log section
+  });
+});
+
+describe("main.ts connection wiring", () => {
+  it("probes the origin with a request the worker hands straight to the network", () => {
+    // A GET would be answered from the precache (manifest.webmanifest is precached), so
+    // it would report "online" with no signal, and would be stored on the way back.
+    expect(mainSrc).toContain('method: "HEAD"');
+    expect(mainSrc).toContain('cache: "no-store"');
+    expect(mainSrc).toContain("AbortController");
+    expect(mainSrc).toContain("manifest.webmanifest?probe=");
+    expect(mainSrc).toContain("import.meta.env.BASE_URL");
+  });
+
+  it("judges the probe by whether it resolves, not by navigator.onLine", () => {
+    const at = mainSrc.indexOf('offlineRetry.addEventListener("click"');
+    expect(at).toBeGreaterThan(-1);
+    const handler = mainSrc.slice(at, mainSrc.indexOf("});", at));
+    expect(handler).not.toContain("navigator.onLine");
+    expect(handler).not.toContain("response.ok");
+    expect(handler).toContain("originAnswers()");
+  });
+
+  it("shows a checking state and reports the outcome as text", () => {
+    expect(mainSrc).toContain("reconnectButtonText(");
+    expect(mainSrc).toContain("connectionNoticeText(");
+    expect(mainSrc).toContain('paintConnection("checking")');
+    expect(mainSrc).toContain('paintConnection("failed")');
+    expect(mainSrc).toContain('paintConnection("restored")');
+  });
+
+  it("asks the worker for an update behind a guard that cannot throw", () => {
+    const at = mainSrc.indexOf("async function askWorkerForUpdate(");
+    expect(at).toBeGreaterThan(-1);
+    const body = mainSrc.slice(at, mainSrc.indexOf("\n}", at));
+    expect(body).toContain('"serviceWorker" in navigator');
+    expect(body).toContain("navigator.serviceWorker.getRegistration()");
+    expect(body).toContain("registration?.update()");
+    expect(body).toContain("catch");
+  });
+
+  it("moves focus off the button it is about to hide", () => {
+    const at = mainSrc.indexOf('offlineRetry.addEventListener("click"');
+    expect(mainSrc.slice(at, mainSrc.indexOf("});", at))).toContain("HEADING_OF[routeFrom(location.hash)]).focus()");
+  });
+
+  it("appears and disappears with no reload, and never polls", () => {
+    expect(mainSrc).toContain('window.addEventListener("online", syncConnection)');
+    expect(mainSrc).toContain('window.addEventListener("offline", syncConnection)');
+    expect(count(mainSrc, "visibilitychange")).toBeGreaterThanOrEqual(2);
+    // One interval only: the day-rollover one. No connectivity heartbeat.
+    expect(count(mainSrc, "setInterval")).toBe(1);
+  });
+
+  it("keeps the day-rollover visibility listener exactly as it was", () => {
+    expect(mainSrc).toContain('document.addEventListener("visibilitychange", checkDayRollover)');
+  });
+});
+
+describe("UI fixes", () => {
+  it("keeps the meal builder's empty state in step with the search", () => {
+    const at = mainSrc.indexOf("function applySearch(");
+    const body = mainSrc.slice(at, mainSrc.indexOf("\n}", at));
+    expect(body).toContain("mealBuilderEmpty");
+    expect(body).toContain("builderEmptyText(");
+  });
+
+  it("cannot send focus to a row the search is hiding", () => {
+    const at = mainSrc.indexOf("function focusAfterDelete(");
+    expect(mainSrc.slice(at, mainSrc.indexOf("\n}", at))).toContain(":not([hidden])");
+  });
+
+  it("builds every rejected-field sentence in macros.ts", () => {
+    expect(mainSrc).not.toContain("must be grams between");
+    expect(mainSrc).not.toContain("must be a whole number between");
+    expect(mainSrc).toContain("amountFieldError(");
+    expect(mainSrc).toContain("goalFieldError(");
+    // This one stays here: it belongs to the form, not to a single field.
+    expect(mainSrc).toContain("Enter at least one value greater than 0.");
   });
 });

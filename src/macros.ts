@@ -432,6 +432,59 @@ export function goalsSavedText(goals: Goals): string {
 }
 
 /* ---------------------------------------------------------------------------
+ * Connection notice. One strip serves all four pages, and these are the only words it
+ * ever says. Kept here, with the other copy, so they are unit-testable in node.
+ * ------------------------------------------------------------------------ */
+
+/** The four things the connection notice can report. */
+export type ConnectionState = "offline" | "checking" | "failed" | "restored";
+
+const CONNECTION_TEXT: Readonly<Record<ConnectionState, string>> = Object.freeze({
+  offline: "No connection. Entries still save on this phone.",
+  checking: "Checking for a connection…",
+  failed: "Still no connection. Entries still save on this phone.",
+  restored: "Back online.",
+});
+
+/**
+ * One line for the connection notice. Both "offline" and "failed" promise that nothing
+ * is lost, because that is the only question a notice like this raises. "restored" says
+ * nothing about reloading: the app keeps running, there is nothing for the user to do.
+ */
+export function connectionNoticeText(state: ConnectionState): string {
+  return CONNECTION_TEXT[state];
+}
+
+/** Label for the Reconnect button. `true` while a check is in flight. */
+export function reconnectButtonText(checking: boolean): string {
+  return checking ? "Checking…" : "Reconnect";
+}
+
+/* ---------------------------------------------------------------------------
+ * Rejected-field copy. The field is named the way its label names it ("Protein"), not
+ * by its raw state key ("protein").
+ * ------------------------------------------------------------------------ */
+
+/** Foods page: what the meal builder says when it has no rows to show. */
+export function builderEmptyText(savedCount: number, query: string): string {
+  if (savedCount > 0 && query.trim() !== "") return "No foods match.";
+  return "Save a few foods first, then group them here.";
+}
+
+/** An amount field on the Add page or the new-food form that could not be read. */
+export function amountFieldError(key: AmountKey): string {
+  return `${AMOUNT_LABELS[key]} must be grams between 0 and ${MAX_INPUT_GRAMS}.`;
+}
+
+/** A macro-goal field that could not be read. */
+export function goalFieldError(key: MacroKey): string {
+  return `${AMOUNT_LABELS[key]} goal must be grams between 0 and ${MAX_INPUT_GRAMS}.`;
+}
+
+/** The calorie-goal field that could not be read. */
+export const CALORIE_GOAL_ERROR = `Calorie goal must be a whole number between 0 and ${MAX_GOAL_CALORIES}.`;
+
+/* ---------------------------------------------------------------------------
  * Linked goals.
  * ------------------------------------------------------------------------ */
 
