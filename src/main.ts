@@ -2,35 +2,40 @@
 import {
   AMOUNT_KEYS,
   MACRO_KEYS,
-  STANDARD_DRINK_GRAMS,
-  addItem,
+  addedAmountsText,
   addedFoodText,
-  adjust,
-  adjustedText,
+  addLogEntry,
   barLabel,
   calorieProgress,
   calories,
-  dayFor,
+  coerceState,
+  dayDataFor,
+  dayTotalsFor,
   deletedFoodText,
+  emptyDayData,
   formatGrams,
+  formatLogTime,
   goalCalories,
   goalText,
   goalsSavedText,
   localDay,
+  localISOTime,
   macroProgress,
   parseCalories,
   parseGrams,
   remainderText,
+  removedEntryText,
+  removeLogEntry,
   savedFoodText,
   setCalorieGoal,
-  setDay,
-  setMacroGoal,
-  stepCalorieGoal,
-  stepCommand,
-  stepMacroGoal,
+  setDayData,
+  setMacroGoalAnchored,
+  sumLog,
   type AmountKey,
+  type AppState,
   type DayTotals,
   type Goals,
+  type LogEntry,
   type MacroKey,
   type Progress,
   type SavedItem,
@@ -55,6 +60,11 @@ const savedForm = el<HTMLFormElement>("saved-form");
 const savedError = el("saved-error");
 const goalsForm = el<HTMLFormElement>("goals-form");
 const goalsError = el("goals-error");
+const todayLog = el<HTMLUListElement>("today-log");
+const todayLogEmpty = el("today-log-empty");
+const todayStatus = el("today-status");
+const addForm = el<HTMLFormElement>("add-form");
+const drinkFill = el<HTMLButtonElement>("drink-fill");
 
 /*
  * One confirmation line per page. Every number the app keeps is painted on Today, which
@@ -67,7 +77,7 @@ const foodsStatus = el("foods-status");
 const goalsStatus = el("goals-status");
 
 function clearStatuses(): void {
-  for (const node of [addStatus, foodsStatus, goalsStatus]) node.textContent = "";
+  for (const node of [addStatus, foodsStatus, goalsStatus, todayStatus]) node.textContent = "";
 }
 
 function field(form: HTMLFormElement, name: string): string {
@@ -93,9 +103,7 @@ const HEADING_OF: Record<Route, string> = {
 };
 
 /**
- * Empty, unknown and mixed-case hashes all resolve to Today. The URL is deliberately
- * left alone for an unknown hash: rewriting it would add a navigation entry the user
- * never asked for, and the manifest's start_url has no hash at all.
+ * Empty, unknown and mixed-case hashes all resolve to Today.
  */
 function routeFrom(hash: string): Route {
   const name = hash.replace(/^#\/?/, "").toLowerCase();
@@ -104,8 +112,7 @@ function routeFrom(hash: string): Route {
 
 /**
  * The `hidden` attribute does all the work: it drops the inactive page out of the
- * accessibility tree and out of tab order in one go. Hide first, then focus, so focus
- * never sits inside a section that has just been hidden.
+ * accessibility tree and out of tab order in one go.
  */
 function showRoute(route: Route, moveFocus: boolean): void {
   for (const name of ROUTES) {
@@ -123,16 +130,24 @@ function showRoute(route: Route, moveFocus: boolean): void {
 }
 
 /**
- * Applies a change to the current local day. The day key is read here rather than
- * cached, so a press in the first seconds after local midnight lands on the new day.
- * Only the numbers are repainted: the saved list keeps its nodes, so a button that
- * was just activated keeps keyboard focus.
+ * Adds a log entry to today, saves, and re-renders.
+ * The day key is read here rather than cached, so a press right after midnight lands on
+ * the new day. Only the numbers and log are repainted — the saved list keeps its nodes.
  */
-function commit(change: (day: DayTotals) => DayTotals): void {
+function commitAdd(entry: LogEntry): void {
   today = localDay();
-  state = setDay(state, today, change(dayFor(state, today)));
+  state = addLogEntry(state, today, entry);
   saveState(state);
   renderTotals();
+  renderLog();
+}
+
+/** Removes a log entry from today (by id), saves, and re-renders. */
+function commitRemove(id: string): void {
+  state = removeLogEntry(state, today, id);
+  saveState(state);
+  renderTotals();
+  renderLog();
 }
 
 /** Writes the goals and repaints both the fields and the bars they drive. */
@@ -162,15 +177,27 @@ function savedRow(item: SavedItem): HTMLLIElement {
   macros.className = "macros";
   macros.textContent = savedSummary(item);
 
+  const kcalSpan = document.createElement("span");
+  kcalSpan.className = "item-kcal";
+  kcalSpan.textContent = `${calories(item)} kcal`;
+
   const add = document.createElement("button");
   add.type = "button";
   add.className = "add";
   add.textContent = "Add";
   add.setAttribute("aria-label", `Add ${item.name} to today`);
   add.addEventListener("click", () => {
-    adjustError.textContent = "";
-    commit((day) => addItem(day, item));
-    foodsStatus.textContent = addedFoodText(item, dayFor(state, today));
+    const entry: LogEntry = {
+      id: crypto.randomUUID(),
+      time: localISOTime(),
+      label: item.name,
+      protein: item.protein,
+      carbs: item.carbs,
+      fat: item.fat,
+      alcohol: item.alcohol,
+    };
+    commitAdd(entry);
+    foodsStatus.textContent = addedFoodText(item, dayTotalsFor(state, today));
   });
 
   const remove = document.createElement("button");
@@ -188,7 +215,7 @@ function savedRow(item: SavedItem): HTMLLIElement {
     focusAfterDelete(row);
   });
 
-  li.append(name, macros, add, remove);
+  li.append(name, macros, kcalSpan, add, remove);
   return li;
 }
 
@@ -212,10 +239,7 @@ const BAR_NAMES: Record<"kcal" | MacroKey, string> = {
 };
 
 /**
- * Paints one bar of the goal graph. Over-goal is signalled three ways at once — a
- * different fill colour, a hatch pattern from CSS, and note text ending in "over" —
- * so it never depends on colour alone. The fill is capped at 100 % by progressFor;
- * the overage is carried by the text, not by a bar that escapes its track.
+ * Paints one bar of the goal graph.
  */
 function renderBar(key: "kcal" | MacroKey, p: Progress, unit: string): void {
   el(`${key}-goal`).textContent = goalText(p, unit);
@@ -232,22 +256,76 @@ function renderBar(key: "kcal" | MacroKey, p: Progress, unit: string): void {
 
 /** Repaints today's numbers and the four bars. Leaves the saved list alone. */
 function renderTotals(): void {
-  const day = dayFor(state, today);
+  const day = dayTotalsFor(state, today);
   kcalEl.textContent = String(calories(day));
 
   for (const key of AMOUNT_KEYS) el(`${key}-value`).textContent = formatGrams(day[key]);
 
-  // The Add page shows the current total next to each field, so a tap is never blind.
-  document.querySelectorAll<HTMLElement>(".adjust-now").forEach((node) => {
-    const key = node.dataset["key"];
-    if (key !== undefined && (AMOUNT_KEYS as readonly string[]).includes(key)) {
-      node.textContent = `${formatGrams(day[key as AmountKey])} g today`;
-    }
-  });
-
   renderBar("kcal", calorieProgress(day, state.goals), "kcal");
   const progress = macroProgress(day, state.goals);
   for (const key of MACRO_KEYS) renderBar(key, progress[key], "g");
+}
+
+/** Rebuilds the today log section, newest first. */
+function renderLog(): void {
+  const data = dayDataFor(state, today);
+  const entries = [...data.log].reverse();
+  todayLog.replaceChildren(...entries.map((e) => logRow(e)));
+  todayLogEmpty.hidden = entries.length > 0;
+}
+
+/** Builds one log entry list item. */
+function logRow(entry: LogEntry): HTMLLIElement {
+  const li = document.createElement("li");
+  li.className = "log-entry";
+
+  const timeSpan = document.createElement("span");
+  timeSpan.className = "log-time";
+  timeSpan.textContent = formatLogTime(entry.time);
+
+  const labelSpan = document.createElement("span");
+  labelSpan.className = "log-label";
+  labelSpan.textContent = entry.label;
+
+  const totals: DayTotals = {
+    protein: entry.protein,
+    carbs: entry.carbs,
+    fat: entry.fat,
+    alcohol: entry.alcohol,
+  };
+  const macrosSpan = document.createElement("span");
+  macrosSpan.className = "log-macros";
+  const parts: string[] = [];
+  if (entry.protein > 0) parts.push(`P${formatGrams(entry.protein)}`);
+  if (entry.carbs > 0) parts.push(`C${formatGrams(entry.carbs)}`);
+  if (entry.fat > 0) parts.push(`F${formatGrams(entry.fat)}`);
+  if (entry.alcohol > 0) parts.push(`A${formatGrams(entry.alcohol)}`);
+  macrosSpan.textContent = `${parts.join(" ")} · ${calories(totals)} kcal`;
+
+  const removeBtn = document.createElement("button");
+  removeBtn.type = "button";
+  removeBtn.className = "remove";
+  removeBtn.textContent = "Remove";
+  removeBtn.setAttribute("aria-label", `Remove ${entry.label} at ${formatLogTime(entry.time)}`);
+  removeBtn.addEventListener("click", () => {
+    commitRemove(entry.id);
+    const updatedDay = dayTotalsFor(state, today);
+    todayStatus.textContent = removedEntryText(entry.label, updatedDay);
+    focusAfterLogDelete();
+  });
+
+  li.append(timeSpan, labelSpan, macrosSpan, removeBtn);
+  return li;
+}
+
+/** After a log entry is removed, move focus to the next Remove button or log heading. */
+function focusAfterLogDelete(): void {
+  const buttons = todayLog.querySelectorAll<HTMLButtonElement>("button.remove");
+  if (buttons.length > 0) {
+    buttons[0]?.focus();
+  } else {
+    el("today-log-heading").focus();
+  }
 }
 
 /** Rebuilds the saved list. Only called when the list itself changed. */
@@ -257,13 +335,15 @@ function renderSaved(): void {
 }
 
 /**
- * Fills all four goal fields from state. A zero renders as "0", not as a blank: with
- * four linked numbers an empty box reads as "unknown" rather than "off". The field the
- * user is typing into is skipped, so a repaint cannot clobber a half-typed number.
+ * Fills all four goal fields and sliders from state.
  */
 function renderGoals(): void {
   writeGoalField("goal-kcal", String(goalCalories(state.goals)));
-  for (const key of MACRO_KEYS) writeGoalField(`goal-${key}`, formatGrams(state.goals[key]));
+  writeGoalField("goal-kcal-slider", String(goalCalories(state.goals)));
+  for (const key of MACRO_KEYS) {
+    writeGoalField(`goal-${key}`, formatGrams(state.goals[key]));
+    writeGoalField(`goal-${key}-slider`, String(state.goals[key]));
+  }
 }
 
 function writeGoalField(id: string, value: string): void {
@@ -274,38 +354,52 @@ function writeGoalField(id: string, value: string): void {
 
 function render(): void {
   renderTotals();
+  renderLog();
   renderSaved();
   renderGoals();
 }
 
-function applyStep(key: AmountKey, sign: 1 | -1): void {
-  const input = el<HTMLInputElement>(`${key}-amount`);
-  const command = stepCommand(input.value);
-  if (command.kind === "empty") {
-    addStatus.textContent = "";
-    adjustError.textContent = "Enter grams first.";
-    return;
+/* ---------------------------------------------------------------------------
+ * Add page unified form
+ * ------------------------------------------------------------------------ */
+
+addForm.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const amounts = {} as Record<AmountKey, number>;
+  let anyNonZero = false;
+  for (const key of AMOUNT_KEYS) {
+    const raw = field(addForm, key);
+    const grams = raw.trim() === "" ? 0 : parseGrams(raw);
+    if (grams === null) {
+      adjustError.textContent = `${key} must be grams between 0 and 2000.`;
+      return;
+    }
+    amounts[key] = grams;
+    if (grams > 0) anyNonZero = true;
   }
-  if (command.kind === "invalid") {
-    addStatus.textContent = "";
-    adjustError.textContent = `Enter grams between 0 and 2000 for ${key}.`;
+  if (!anyNonZero) {
+    adjustError.textContent = "Enter at least one value greater than 0.";
     return;
   }
   adjustError.textContent = "";
-  input.value = "";
-  commit((day) => adjust(day, key, sign * command.grams));
-  addStatus.textContent = adjustedText(key, dayFor(state, today));
-}
+  addForm.reset();
+  const entry: LogEntry = {
+    id: crypto.randomUUID(),
+    time: localISOTime(),
+    label: "Manual",
+    protein: amounts.protein ?? 0,
+    carbs: amounts.carbs ?? 0,
+    fat: amounts.fat ?? 0,
+    alcohol: amounts.alcohol ?? 0,
+  };
+  commitAdd(entry);
+  addStatus.textContent = addedAmountsText(entry, dayTotalsFor(state, today));
+});
 
-for (const key of AMOUNT_KEYS) {
-  el(`${key}-add`).addEventListener("click", () => applyStep(key, 1));
-  el(`${key}-sub`).addEventListener("click", () => applyStep(key, -1));
-}
-
-el("drink-add").addEventListener("click", () => {
-  adjustError.textContent = "";
-  commit((day) => adjust(day, "alcohol", STANDARD_DRINK_GRAMS));
-  addStatus.textContent = adjustedText("alcohol", dayFor(state, today));
+drinkFill.addEventListener("click", () => {
+  const alcoholInput = el<HTMLInputElement>("alcohol-amount");
+  alcoholInput.value = "14";
+  alcoholInput.focus();
 });
 
 savedForm.addEventListener("submit", (ev) => {
@@ -339,10 +433,8 @@ savedForm.addEventListener("submit", (ev) => {
 /* ---------------------------------------------------------------------------
  * Goals. Four linked numbers, no Save button.
  *
- * "input" only validates: recomputing the macro ratio on every keystroke of a
- * half-typed number ("2" on the way to "2000") would destroy the ratio before the
- * user finished. "change" (blur or Enter) is what commits. The +/- buttons commit
- * straight away, because a tap is already a complete value.
+ * Sliders fire "input" (live during drag) and call commitGoals immediately.
+ * Text fields fire "change" (on blur/Enter) and commit on a valid value.
  * ------------------------------------------------------------------------ */
 
 const CALORIE_GOAL_ERROR = "Calorie goal must be a whole number between 0 and 8000.";
@@ -353,10 +445,9 @@ goalsForm.addEventListener("submit", (ev) => {
 });
 
 const kcalGoalInput = el<HTMLInputElement>("goal-kcal");
+const kcalGoalSlider = el<HTMLInputElement>("goal-kcal-slider");
 
 kcalGoalInput.addEventListener("input", () => {
-  // A blank field is someone clearing it to retype, not an error. The three macro fields
-  // already suppress it; firing a role="alert" here interrupted that gesture every time.
   const blank = kcalGoalInput.value.trim() === "";
   goalsError.textContent = blank || parseCalories(kcalGoalInput.value) !== null ? "" : CALORIE_GOAL_ERROR;
 });
@@ -364,8 +455,6 @@ kcalGoalInput.addEventListener("input", () => {
 kcalGoalInput.addEventListener("change", () => {
   const raw = kcalGoalInput.value;
   if (raw.trim() === "") {
-    // Leaving the field empty is neither an error nor a commit: put the stored goal back
-    // rather than leaving a box whose contents disagree with every other number shown.
     goalsError.textContent = "";
     kcalGoalInput.value = String(goalCalories(state.goals));
     return;
@@ -379,23 +468,17 @@ kcalGoalInput.addEventListener("change", () => {
   }
   goalsError.textContent = "";
   commitGoals(setCalorieGoal(state.goals, target));
-  // renderGoals skips the focused field, and Enter commits without blurring, so echo
-  // the value that was actually stored back into the field the user just left.
   kcalGoalInput.value = String(goalCalories(state.goals));
 });
 
-el("goal-kcal-add").addEventListener("click", () => {
+kcalGoalSlider.addEventListener("input", () => {
   goalsError.textContent = "";
-  commitGoals(stepCalorieGoal(state.goals, 1));
-});
-
-el("goal-kcal-sub").addEventListener("click", () => {
-  goalsError.textContent = "";
-  commitGoals(stepCalorieGoal(state.goals, -1));
+  commitGoals(setCalorieGoal(state.goals, Number(kcalGoalSlider.value)));
 });
 
 for (const key of MACRO_KEYS) {
   const input = el<HTMLInputElement>(`goal-${key}`);
+  const slider = el<HTMLInputElement>(`goal-${key}-slider`);
 
   input.addEventListener("input", () => {
     const blank = input.value.trim() === "";
@@ -408,24 +491,18 @@ for (const key of MACRO_KEYS) {
     if (grams === null) {
       goalsError.textContent = macroGoalError(key);
       goalsStatus.textContent = "";
-      // Put the stored goal back. Leaving "abc" on screen while state holds 150 makes the
-      // four linked numbers disagree, and nothing else repaints this field.
+      // Put the stored goal back so the four linked numbers never disagree.
       input.value = formatGrams(state.goals[key]);
       return;
     }
     goalsError.textContent = "";
-    commitGoals(setMacroGoal(state.goals, key, grams));
+    commitGoals(setMacroGoalAnchored(state.goals, key, grams));
     input.value = formatGrams(state.goals[key]);
   });
 
-  el(`goal-${key}-add`).addEventListener("click", () => {
+  slider.addEventListener("input", () => {
     goalsError.textContent = "";
-    commitGoals(stepMacroGoal(state.goals, key, 1));
-  });
-
-  el(`goal-${key}-sub`).addEventListener("click", () => {
-    goalsError.textContent = "";
-    commitGoals(stepMacroGoal(state.goals, key, -1));
+    commitGoals(setMacroGoalAnchored(state.goals, key, Number(slider.value)));
   });
 }
 
@@ -435,6 +512,7 @@ function checkDayRollover(): void {
   if (now === today) return;
   today = now;
   renderTotals();
+  renderLog();
 }
 
 window.setInterval(checkDayRollover, 30_000);

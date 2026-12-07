@@ -275,15 +275,22 @@ h1 {
   min-width: 0;
 }
 
-/* Label, field, unit and both buttons on one line. A label stacked above the control
-   cost 26px per row, and four of those are what pushed the Goals page past an iPhone SE
-   Safari viewport. The label column is a fixed 4.5rem so all four fields line up; the
-   longest label, "Calories", is about 54px at 0.85rem. */
+/* Label, field and unit on one line. The label column is a fixed 4.5rem so all four
+   fields line up; the longest label, "Calories", is about 54px at 0.85rem.
+   Sliders sit on their own line below each row (class="goal-slider"). */
 .goal-row {
   display: grid;
-  grid-template-columns: 4.5rem 1fr auto auto auto;
+  grid-template-columns: 4.5rem 1fr auto;
   align-items: center;
   gap: 0.4rem;
+}
+
+.goal-slider {
+  width: 100%;
+  height: 2.75rem;
+  cursor: pointer;
+  accent-color: var(--accent);
+  margin-bottom: 0.4rem;
 }
 
 .goal-label {
@@ -434,4 +441,76 @@ label {
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* Today page: log of additions */
+.log-heading {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0.75rem 0 0.4rem;
+}
+
+.log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.log-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--card);
+  border-radius: 0.6rem;
+  padding: 0.4rem 0.5rem 0.4rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.log-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.log-label {
+  font-weight: 600;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.log-macros {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex: 0 1 auto;
+}
+
+/* Foods page: calorie display per saved-food row */
+.saved .item-kcal {
+  flex: 0 0 auto;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Add page: drink hint text with quick-fill button */
+.drink-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: 0.25rem;
+}
+
+.hint-btn {
+  font-size: 0.8rem;
+  padding: 0.2rem 0.5rem;
+  min-height: 1.75rem;
 }
