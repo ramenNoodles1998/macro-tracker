@@ -467,14 +467,37 @@ kcalGoalInput.addEventListener("change", () => {
     return;
   }
   goalsError.textContent = "";
+  endDrag();
   commitGoals(setCalorieGoal(state.goals, target));
   kcalGoalInput.value = String(goalCalories(state.goals));
 });
 
+/**
+ * Goals as they were when the current slider drag began. Every input event of one drag is
+ * computed from this snapshot, not from the previous step's rounded result, so a drag ends
+ * exactly where typing the same value would. Without it, rounding compounds step by step:
+ * calories drift while a macro moves, and the macro ratio is lost when calories go down and up.
+ * Cleared on `change`, which fires when the drag ends (and after each keyboard step).
+ */
+let dragBase: Goals | null = null;
+
+function fromDragBase(): Goals {
+  dragBase ??= { ...state.goals };
+  return dragBase;
+}
+
+function endDrag(): void {
+  dragBase = null;
+}
+
 kcalGoalSlider.addEventListener("input", () => {
   goalsError.textContent = "";
-  commitGoals(setCalorieGoal(state.goals, Number(kcalGoalSlider.value)));
+  commitGoals(setCalorieGoal(fromDragBase(), Number(kcalGoalSlider.value)));
 });
+kcalGoalSlider.addEventListener("change", endDrag);
+// A new touch always starts from the current goals, even if the last drag ended without a
+// `change` (for example a tap that did not move the thumb).
+kcalGoalSlider.addEventListener("pointerdown", endDrag);
 
 for (const key of MACRO_KEYS) {
   const input = el<HTMLInputElement>(`goal-${key}`);
@@ -496,14 +519,17 @@ for (const key of MACRO_KEYS) {
       return;
     }
     goalsError.textContent = "";
+    endDrag();
     commitGoals(setMacroGoalAnchored(state.goals, key, grams));
     input.value = formatGrams(state.goals[key]);
   });
 
   slider.addEventListener("input", () => {
     goalsError.textContent = "";
-    commitGoals(setMacroGoalAnchored(state.goals, key, Number(slider.value)));
+    commitGoals(setMacroGoalAnchored(fromDragBase(), key, Number(slider.value)));
   });
+  slider.addEventListener("change", endDrag);
+  slider.addEventListener("pointerdown", endDrag);
 }
 
 /** Rolls the numbers over at local midnight while the page stays open. */
