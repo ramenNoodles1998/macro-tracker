@@ -386,3 +386,35 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   but 19 px better than before this change). To test the Reconnect success path while the
   browser flag still says offline, fulfil the probe with `context.route("**/manifest.webmanifest?probe=*")`;
   a capture `online` listener calling `stopImmediatePropagation` did not stop the app's listener.
+- 2026-12-08 — **Five pages: Today, Add, Foods, Meals, Goals** (`ROUTES` in `src/main.ts`, tab
+  order pinned in `tests/markup.test.ts`). Meals split out of Foods into `#page-meals`
+  (`#meals-heading`, its own `#meals-status`, `#meal-search` filtering `#meal-list` and
+  `#meal-builder`); `#food-search` filters only `#saved-list`. **Row disclosure pattern** for
+  both lists (`compactRow` in main.ts): the row's text column is a `<details class="row-more">`
+  whose `<summary>` holds the name and the `P · C · F g · kcal` line and is the row's focus
+  target; the panel `.row-menu` holds the secondary actions (Edit + Delete for a food, the
+  parts line + Delete for a meal); Add is a second grid column, so a collapsed row has exactly
+  two controls. Focus after a delete or an edit goes to a visible row's `<summary>`
+  (`focusAfterDelete(list, row, fallback)`, `focusRow(list, id, fallback)`), never to a button
+  in the panel. Rows are found by comparing `li.dataset["id"]` in a loop, never by a selector
+  built from a stored id. **Edit semantics:** `updateSavedItem(saved, id, draft)` in
+  `src/macros.ts` replaces the food in place (same id, same position); an unknown id returns
+  `saved` itself; it shares `parseFoodDraft` with the create path, so both trim, cap names at
+  80, read each amount with `parseGrams` and treat blank as 0. Meals and log entries hold copies,
+  so an edit changes neither. One static `#edit-form` is parked hidden at the end of
+  `#page-foods`, moved into the row being edited and back; `renderSaved()` calls `closeEdit()`
+  before `replaceChildren`, or the form would be detached with the old row. No storage change.
+- 2026-12-08 — `form { display: grid }` (style.css) beats the `hidden` attribute exactly like
+  the list rows do, so any form that ships or parks `hidden` needs its own
+  `#id[hidden] { display: none; }` (`#edit-form[hidden]`); same for any flex/grid panel toggled
+  with `hidden` (`.row-menu[hidden]`). Content inside a closed `<details>` is not rendered and
+  cannot take focus, so a focus-restore target in a disclosure row must be the `<summary>`.
+  Measured in Playwright: a button in a closed panel still reports a 44px
+  `getBoundingClientRect()` height, so count visible controls with `checkVisibility()`, not
+  with rect sizes. Safari is reported to ignore `display: flex|grid` on `<summary>` (SO
+  64126184, 60637407), so `.row-more > summary` is styled as a block and the numbers line is
+  `display: block` inside it. On the 12f8b66 base, `focusAfterDelete` already skipped hidden
+  rows and `applySearch` already kept `mealBuilderEmpty` in step, so the 2026-12-07 bullet
+  about those two is stale; the inline meal-delete focus code (12f8b66 main.ts:536-539) did
+  not skip hidden rows and is now `focusAfterDelete(mealList, …)`. `meals-heading` was
+  `el()`'d in main.ts but missing from `REQUIRED_IDS`; it is pinned now.

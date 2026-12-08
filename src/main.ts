@@ -16,6 +16,10 @@ import {
   dayDataFor,
   dayTotalsFor,
   deletedFoodText,
+  editedFoodText,
+  parseFoodDraft,
+  updateSavedItem,
+  type FoodDraft,
   emptyDayData,
   formatGrams,
   formatLogTime,
@@ -96,10 +100,11 @@ const drinkFill = el<HTMLButtonElement>("drink-fill");
  */
 const addStatus = el("add-status");
 const foodsStatus = el("foods-status");
+const mealsStatus = el("meals-status");
 const goalsStatus = el("goals-status");
 
 function clearStatuses(): void {
-  for (const node of [addStatus, foodsStatus, goalsStatus, todayStatus]) node.textContent = "";
+  for (const node of [addStatus, foodsStatus, mealsStatus, goalsStatus, todayStatus]) node.textContent = "";
 }
 
 function field(form: HTMLFormElement, name: string): string {
@@ -107,20 +112,32 @@ function field(form: HTMLFormElement, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
+/** The five food fields of the new-food or edit-food form, exactly as typed. */
+function readDraft(form: HTMLFormElement): FoodDraft {
+  return {
+    name: field(form, "name"),
+    protein: field(form, "protein"),
+    carbs: field(form, "carbs"),
+    fat: field(form, "fat"),
+    alcohol: field(form, "alcohol"),
+  };
+}
+
 /* ---------------------------------------------------------------------------
- * Routing. Four pages, one per URL hash, so a reload and the back gesture both
+ * Routing. Five pages, one per URL hash, so a reload and the back gesture both
  * land where the user was and the installed app opens on Today. The anchors in
  * the tab bar need no click handler: the browser sets the hash, "hashchange"
  * fires, and we repaint. That is the whole router — no library, no URL writes.
  * ------------------------------------------------------------------------ */
 
-const ROUTES = ["today", "add", "foods", "goals"] as const;
+const ROUTES = ["today", "add", "foods", "meals", "goals"] as const;
 type Route = (typeof ROUTES)[number];
 
 const HEADING_OF: Record<Route, string> = {
   today: "today-heading",
   add: "add-heading",
   foods: "saved-heading",
+  meals: "meals-heading",
   goals: "goals-heading",
 };
 
@@ -188,26 +205,61 @@ function savedSummary(item: SavedItem): string {
   return `${parts.join(" · ")} g`;
 }
 
-function savedRow(item: SavedItem): HTMLLIElement {
+/**
+ * One compact row shared by the Foods and Meals lists. The row's text column is a
+ * <details>: its <summary> shows the name and the numbers and is the row's focus target,
+ * and the panel holds the secondary actions. The primary Add button sits beside it, so a
+ * collapsed row shows exactly two controls and nothing depends on hover.
+ */
+function compactRow(
+  name: string,
+  numbers: string,
+  kcal: number,
+  add: HTMLButtonElement,
+): { li: HTMLLIElement; details: HTMLDetailsElement; menu: HTMLDivElement } {
   const li = document.createElement("li");
 
-  const name = document.createElement("span");
-  name.className = "name";
-  name.textContent = item.name;
+  const nameSpan = document.createElement("span");
+  nameSpan.className = "name";
+  nameSpan.textContent = name;
 
   const macros = document.createElement("span");
   macros.className = "macros";
-  macros.textContent = savedSummary(item);
+  macros.textContent = numbers;
 
   const kcalSpan = document.createElement("span");
   kcalSpan.className = "item-kcal";
-  kcalSpan.textContent = `${calories(item)}\u00a0kcal`; // keeps "kcal" with its number
+  kcalSpan.textContent = `${kcal}\u00a0kcal`; // keeps "kcal" with its number
 
-  const add = document.createElement("button");
-  add.type = "button";
-  add.className = "add";
-  add.textContent = "Add";
-  add.setAttribute("aria-label", `Add ${item.name} to today`);
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.append(macros, document.createTextNode(" · "), kcalSpan);
+
+  const summary = document.createElement("summary");
+  summary.append(nameSpan, meta);
+
+  const menu = document.createElement("div");
+  menu.className = "row-menu";
+
+  const details = document.createElement("details");
+  details.className = "row-more";
+  details.append(summary, menu);
+
+  li.append(details, add);
+  return { li, details, menu };
+}
+
+function actionButton(className: string, text: string, label: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = text;
+  button.setAttribute("aria-label", label);
+  return button;
+}
+
+function savedRow(item: SavedItem): HTMLLIElement {
+  const add = actionButton("add", "Add", `Add ${item.name} to today`);
   add.addEventListener("click", () => {
     const entry: LogEntry = {
       id: crypto.randomUUID(),
@@ -222,11 +274,12 @@ function savedRow(item: SavedItem): HTMLLIElement {
     foodsStatus.textContent = addedFoodText(item, dayTotalsFor(state, today));
   });
 
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "remove";
-  remove.textContent = "Delete";
-  remove.setAttribute("aria-label", `Delete saved food ${item.name}`);
+  const { li, details, menu } = compactRow(item.name, savedSummary(item), calories(item), add);
+
+  const edit = actionButton("edit", "Edit", `Edit ${item.name}`);
+  edit.addEventListener("click", () => openEdit(item, details, menu));
+
+  const remove = actionButton("remove", "Delete", `Delete saved food ${item.name}`);
   remove.addEventListener("click", () => {
     if (!window.confirm(`Delete "${item.name}"?`)) return;
     const row = state.saved.findIndex((s) => s.id === item.id);
@@ -234,39 +287,124 @@ function savedRow(item: SavedItem): HTMLLIElement {
     saveState(state);
     renderSaved();
     foodsStatus.textContent = deletedFoodText(item.name);
-    focusAfterDelete(row);
+    focusAfterDelete(savedList, row, savedHeading);
   });
 
-  // Same two-line layout for every row, however long the name: name over its numbers on the
-  // left, buttons on the right.
-  const kcalSep = document.createTextNode(" · ");
-  const meta = document.createElement("span");
-  meta.className = "meta";
-  meta.append(macros, kcalSep, kcalSpan);
-  const text = document.createElement("div");
-  text.className = "row-text";
-  text.append(name, meta);
-  const actions = document.createElement("div");
-  actions.className = "row-actions";
-  actions.append(add, remove);
+  menu.append(edit, remove);
+  li.dataset["id"] = item.id;
   li.dataset["search"] = item.name;
-  li.append(text, actions);
   return li;
 }
 
 /**
- * The deleted row's button no longer exists, so keyboard focus would fall to <body>.
- * Move it to the Delete button that took that row's place (the last row when the
- * deleted one was last), or to the section heading once nothing is left.
- * Hidden rows are skipped: with a search active the rows that do not match are
- * display:none, and .focus() on one of those does nothing at all.
+ * The deleted row no longer exists, so keyboard focus would fall to <body>. Move it to the
+ * row control (the <summary>) of the row that took that row's place, the last row when the
+ * deleted one was last, or the page heading once nothing is left. Hidden rows are skipped:
+ * with a search active the rows that do not match are display:none, and .focus() on one of
+ * those does nothing. A button inside a closed disclosure cannot take focus either, which
+ * is why the target is the summary.
  */
-function focusAfterDelete(row: number): void {
-  const buttons = savedList.querySelectorAll<HTMLButtonElement>(":scope > li:not([hidden]) button.remove");
-  const next = buttons[Math.min(row, buttons.length - 1)];
+function focusAfterDelete(list: HTMLUListElement, row: number, fallback: HTMLElement): void {
+  const targets = list.querySelectorAll<HTMLElement>(":scope > li:not([hidden]) > details > summary");
+  const next = targets[Math.min(row, targets.length - 1)];
   if (next) next.focus();
-  else savedHeading.focus();
+  else fallback.focus();
 }
+
+/**
+ * Focuses the row control of the row with this id, or `fallback` when the row is gone or
+ * hidden by a search. Compares ids in a loop rather than building a selector: stored ids
+ * are arbitrary strings, and a quote in one would break or mis-aim a selector.
+ */
+function focusRow(list: HTMLUListElement, id: string, fallback: HTMLElement): void {
+  for (const li of list.children) {
+    if (!(li instanceof HTMLLIElement) || li.dataset["id"] !== id) continue;
+    const summary = li.querySelector<HTMLElement>(":scope > details > summary");
+    if (!li.hidden && summary) {
+      summary.focus();
+      return;
+    }
+    break;
+  }
+  fallback.focus();
+}
+
+/* ---------------------------------------------------------------------------
+ * Editing a saved food. One static form, parked hidden at the end of the Foods page,
+ * moves into the row being edited and back out when the edit ends. Meals and log entries
+ * hold their own copies of the numbers, so an edit changes only the saved food.
+ * ------------------------------------------------------------------------ */
+
+const foodsPage = el("page-foods");
+const editForm = el<HTMLFormElement>("edit-form");
+const editError = el("edit-error");
+const editCancel = el<HTMLButtonElement>("edit-cancel");
+
+let editing: { id: string; details: HTMLDetailsElement; menu: HTMLElement } | null = null;
+
+function openEdit(item: SavedItem, details: HTMLDetailsElement, menu: HTMLElement): void {
+  if (editing) closeEdit();
+  for (const key of ["name", ...AMOUNT_KEYS] as const) {
+    const input = editForm.elements.namedItem(key);
+    if (input instanceof HTMLInputElement) {
+      input.value = key === "name" ? item.name : formatGrams(item[key]);
+    }
+  }
+  editError.textContent = "";
+  foodsStatus.textContent = "";
+  editForm.setAttribute("aria-label", `Edit ${item.name}`);
+  menu.hidden = true;
+  details.append(editForm);
+  editForm.hidden = false;
+  editing = { id: item.id, details, menu };
+  const nameInput = editForm.elements.namedItem("name");
+  if (nameInput instanceof HTMLInputElement) nameInput.focus();
+}
+
+function closeEdit(): void {
+  editForm.hidden = true;
+  editForm.reset();
+  editError.textContent = "";
+  if (editing) {
+    editing.menu.hidden = false;
+    editing.details.open = false;
+  }
+  foodsPage.append(editForm);
+  editing = null;
+}
+
+editForm.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  if (!editing) return;
+  const { id } = editing;
+  const next = updateSavedItem(state.saved, id, readDraft(editForm));
+  if (typeof next === "string") {
+    foodsStatus.textContent = "";
+    editError.textContent = next;
+    return;
+  }
+  if (next === state.saved) {
+    // The food was deleted while the form was open; there is nothing left to edit.
+    closeEdit();
+    renderSaved();
+    savedHeading.focus();
+    return;
+  }
+  state = { ...state, saved: next };
+  saveState(state);
+  closeEdit();
+  renderSaved();
+  const edited = next.find((s) => s.id === id);
+  foodsStatus.textContent = editedFoodText(edited?.name ?? "");
+  focusRow(savedList, id, savedHeading);
+});
+
+editCancel.addEventListener("click", () => {
+  if (!editing) return;
+  const { id } = editing;
+  closeEdit();
+  focusRow(savedList, id, savedHeading);
+});
 
 const BAR_NAMES: Record<"kcal" | MacroKey, string> = {
   kcal: "Calories",
@@ -373,6 +511,8 @@ function focusAfterLogDelete(): void {
 
 /** Rebuilds the saved list. Only called when the list itself changed. */
 function renderSaved(): void {
+  // The edit form lives inside a row while open; park it before the rows are replaced.
+  if (editing) closeEdit();
   savedList.replaceChildren(...state.saved.map(savedRow));
   renderMealBuilder();
   applySearch();
@@ -449,25 +589,14 @@ drinkFill.addEventListener("click", () => {
 
 savedForm.addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const name = field(savedForm, "name").trim();
-  if (name === "") {
+  const parsed = parseFoodDraft(readDraft(savedForm));
+  if (typeof parsed === "string") {
     foodsStatus.textContent = "";
-    savedError.textContent = "Give the food a name.";
+    savedError.textContent = parsed;
     return;
   }
-  const amounts = {} as Record<AmountKey, number>;
-  for (const key of AMOUNT_KEYS) {
-    const raw = field(savedForm, key);
-    const grams = raw.trim() === "" ? 0 : parseGrams(raw);
-    if (grams === null) {
-      foodsStatus.textContent = "";
-      savedError.textContent = amountFieldError(key);
-      return;
-    }
-    amounts[key] = grams;
-  }
   savedError.textContent = "";
-  const item: SavedItem = { id: crypto.randomUUID(), name, ...amounts };
+  const item: SavedItem = { id: crypto.randomUUID(), ...parsed };
   state = { ...state, saved: [...state.saved, item] };
   saveState(state);
   savedForm.reset();
@@ -476,8 +605,8 @@ savedForm.addEventListener("submit", (ev) => {
 });
 
 /* ---------------------------------------------------------------------------
- * Meals: named groups of saved foods, added to today as one log entry. And one search
- * box that filters meals, foods, and the meal builder.
+ * Meals: named groups of saved foods, added to today as one log entry. Each of the Foods
+ * and Meals pages has its own search box.
  * ------------------------------------------------------------------------ */
 
 const mealList = el<HTMLUListElement>("meal-list");
@@ -489,60 +618,39 @@ const mealBuilderEmpty = el("meal-builder-empty");
 const mealTotal = el("meal-total");
 const mealError = el("meal-error");
 const foodSearch = el<HTMLInputElement>("food-search");
+const mealSearch = el<HTMLInputElement>("meal-search");
 
 /** Servings picked in the meal builder, by saved-food id. Cleared when a meal is saved. */
 const builderServings = new Map<string, number>();
 
 function mealRow(meal: Meal): HTMLLIElement {
-  const li = document.createElement("li");
-  li.dataset["search"] = `${meal.name} ${meal.parts.map((p) => p.name).join(" ")}`;
-
-  const name = document.createElement("span");
-  name.className = "name";
-  name.textContent = meal.name;
-  const parts = document.createElement("span");
-  parts.className = "meta";
-  parts.textContent = mealSummary(meal);
-  const totals = mealTotals(meal);
-  const numbers = document.createElement("span");
-  numbers.className = "meta";
-  numbers.textContent = `${savedSummary({ id: "", name: "", ...totals })} · ${calories(totals)}\u00a0kcal`;
-  const text = document.createElement("div");
-  text.className = "row-text";
-  text.append(name, parts, numbers);
-
-  const add = document.createElement("button");
-  add.type = "button";
-  add.className = "add";
-  add.textContent = "Add";
-  add.setAttribute("aria-label", `Add meal ${meal.name} to today`);
+  const add = actionButton("add", "Add", `Add meal ${meal.name} to today`);
   add.addEventListener("click", () => {
     commitAdd({ id: crypto.randomUUID(), time: localISOTime(), label: meal.name, ...mealTotals(meal) });
-    foodsStatus.textContent = addedMealText(meal, dayTotalsFor(state, today));
+    mealsStatus.textContent = addedMealText(meal, dayTotalsFor(state, today));
   });
 
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "remove";
-  remove.textContent = "Delete";
-  remove.setAttribute("aria-label", `Delete meal ${meal.name}`);
+  const totals = mealTotals(meal);
+  const { li, menu } = compactRow(meal.name, savedSummary({ id: "", name: "", ...totals }), calories(totals), add);
+
+  const parts = document.createElement("p");
+  parts.className = "meta";
+  parts.textContent = mealSummary(meal);
+
+  const remove = actionButton("remove", "Delete", `Delete meal ${meal.name}`);
   remove.addEventListener("click", () => {
     if (!window.confirm(`Delete meal "${meal.name}"?`)) return;
     const row = state.meals.findIndex((m) => m.id === meal.id);
     state = { ...state, meals: state.meals.filter((m) => m.id !== meal.id) };
     saveState(state);
     renderMeals();
-    foodsStatus.textContent = deletedFoodText(meal.name);
-    const buttons = mealList.querySelectorAll<HTMLButtonElement>("button.remove");
-    const next = buttons[Math.min(row, buttons.length - 1)];
-    if (next) next.focus();
-    else mealsHeading.focus();
+    mealsStatus.textContent = deletedFoodText(meal.name);
+    focusAfterDelete(mealList, row, mealsHeading);
   });
 
-  const actions = document.createElement("div");
-  actions.className = "row-actions";
-  actions.append(add, remove);
-  li.append(text, actions);
+  menu.append(parts, remove);
+  li.dataset["id"] = meal.id;
+  li.dataset["search"] = `${meal.name} ${meal.parts.map((p) => p.name).join(" ")}`;
   return li;
 }
 
@@ -617,10 +725,13 @@ function renderMealBuilder(): void {
   mealTotal.textContent = builderTotalText();
 }
 
-/** Hides rows that do not match the search; says so when a list has nothing to show. */
+/**
+ * Hides rows that do not match their page's search; says so when a list has nothing to
+ * show. The food search filters only the saved list. The meal search filters the meal
+ * list and the meal builder, whose empty note follows its own count.
+ */
 function applySearch(): void {
-  const query = foodSearch.value;
-  const filter = (list: HTMLUListElement): number => {
+  const filter = (list: HTMLUListElement, query: string): number => {
     let shown = 0;
     for (const li of list.querySelectorAll<HTMLLIElement>(":scope > li")) {
       const hit = matchesSearch(li.dataset["search"] ?? "", query);
@@ -629,27 +740,27 @@ function applySearch(): void {
     }
     return shown;
   };
-  const searching = query.trim() !== "";
-  const meals = filter(mealList);
-  const foods = filter(savedList);
-  // The builder's count was thrown away here, so a query that matched no food left the
-  // builder as an empty list with no message: its note is hidden whenever a food exists.
-  const builderRows = filter(mealBuilder);
-  mealBuilderEmpty.hidden = builderRows > 0;
-  mealBuilderEmpty.textContent = builderEmptyText(state.saved.length, query);
-  mealsEmpty.hidden = meals > 0;
-  mealsEmpty.textContent = searching && state.meals.length > 0 ? "No meals match." : "No meals yet.";
+  const foodQuery = foodSearch.value;
+  const mealQuery = mealSearch.value;
+  const foods = filter(savedList, foodQuery);
   savedEmpty.hidden = foods > 0;
-  savedEmpty.textContent = searching && state.saved.length > 0 ? "No foods match." : "Nothing saved yet.";
+  savedEmpty.textContent = foodQuery.trim() !== "" && state.saved.length > 0 ? "No foods match." : "Nothing saved yet.";
+  const meals = filter(mealList, mealQuery);
+  const builderRows = filter(mealBuilder, mealQuery);
+  mealBuilderEmpty.hidden = builderRows > 0;
+  mealBuilderEmpty.textContent = builderEmptyText(state.saved.length, mealQuery);
+  mealsEmpty.hidden = meals > 0;
+  mealsEmpty.textContent = mealQuery.trim() !== "" && state.meals.length > 0 ? "No meals match." : "No meals yet.";
 }
 
 foodSearch.addEventListener("input", applySearch);
+mealSearch.addEventListener("input", applySearch);
 
 mealForm.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const meal = buildMeal(crypto.randomUUID(), field(mealForm, "meal-name"), state.saved, Object.fromEntries(builderServings));
   if (typeof meal === "string") {
-    foodsStatus.textContent = "";
+    mealsStatus.textContent = "";
     mealError.textContent = meal;
     return;
   }
@@ -661,7 +772,7 @@ mealForm.addEventListener("submit", (ev) => {
   renderMeals();
   renderMealBuilder();
   applySearch();
-  foodsStatus.textContent = savedMealText(meal);
+  mealsStatus.textContent = savedMealText(meal);
 });
 
 /* ---------------------------------------------------------------------------
@@ -866,7 +977,7 @@ showRoute(routeFrom(location.hash), false);
 render();
 
 /* ---------------------------------------------------------------------------
- * Connection notice. One strip above all four pages, hidden while online. Everything
+ * Connection notice. One strip above all five pages, hidden while online. Everything
  * it says comes from macros.ts; this only decides which of the four states is showing.
  * ------------------------------------------------------------------------ */
 

@@ -26,7 +26,7 @@
   </head>
   <body>
     <main>
-      <!-- One connection notice for all four pages: a child of main, outside every
+      <!-- One connection notice for all five pages: a child of main, outside every
            section.page, so changing page cannot lose it and there is nothing to
            duplicate. The status role is an implicit polite region, so it announces
            without a literal live-region attribute, which the per-page region counts
@@ -36,7 +36,7 @@
         <button type="button" id="offline-retry">Reconnect</button>
       </div>
 
-      <!-- Four pages, one per hash route. Only #page-today ships visible, so a paint that
+      <!-- Five pages, one per hash route. Only #page-today ships visible, so a paint that
            lands before the module runs shows Today rather than a blank screen. -->
       <section id="page-today" class="page" aria-labelledby="today-heading">
         <h1 class="page-title" id="today-heading" tabindex="-1">Today</h1>
@@ -127,7 +127,7 @@
         </form>
         <!-- This page's own confirmation. Today's numbers are on another page, which is
              display:none while this one is open, so without it a tap changes nothing the
-             user can see. Only the open page is in the accessibility tree, so the four
+             user can see. Only the open page is in the accessibility tree, so the five
              per-page polite regions never compete with each other. -->
         <p class="status" id="add-status" aria-live="polite"></p>
       </section>
@@ -137,27 +137,11 @@
         <!-- Above the list, not below it: a long list scrolls, and a confirmation the
              user has to scroll to find is no confirmation. -->
         <p class="status" id="foods-status" aria-live="polite"></p>
-        <!-- One search for the whole page: it filters meals, foods, and the meal builder. -->
-        <input id="food-search" class="search" type="search" placeholder="Search foods and meals"
-               aria-label="Search foods and meals" autocomplete="off" enterkeyhint="search" />
+        <!-- Filters the saved-food list on this page only; Meals has its own search. -->
+        <input id="food-search" class="search" type="search" placeholder="Search foods"
+               aria-label="Search foods" autocomplete="off" enterkeyhint="search" />
 
-        <h2 class="list-heading" id="meals-heading">Meals</h2>
-        <ul id="meal-list" class="saved" aria-labelledby="meals-heading"></ul>
-        <p class="note" id="meals-empty">No meals yet.</p>
-        <details id="meal-new">
-          <summary>New meal</summary>
-          <form id="meal-form" novalidate>
-            <label>Meal name <input name="meal-name" autocomplete="off" /></label>
-            <ul id="meal-builder" class="builder" aria-label="Foods in this meal"></ul>
-            <p class="note" id="meal-builder-empty">Save a few foods first, then group them here.</p>
-            <p class="meta" id="meal-total"></p>
-            <button type="submit">Save meal</button>
-            <p class="error" id="meal-error" role="alert"></p>
-          </form>
-        </details>
-
-        <h2 class="list-heading" id="foods-heading">Foods</h2>
-        <ul id="saved-list" class="saved" aria-labelledby="foods-heading"></ul>
+        <ul id="saved-list" class="saved" aria-labelledby="saved-heading"></ul>
         <p class="note" id="saved-empty">Nothing saved yet.</p>
         <!-- Collapsed by default so the list, not the form, owns the first screen. -->
         <details id="saved-new">
@@ -172,6 +156,47 @@
             </div>
             <button type="submit">Save food</button>
             <p class="error" id="saved-error" role="alert"></p>
+          </form>
+        </details>
+
+        <!-- One edit form for the whole list. It ships hidden here and main.ts moves it into
+             the row being edited, then back here when the edit ends. -->
+        <form id="edit-form" class="edit-form" hidden novalidate>
+          <label>Name <input name="name" autocomplete="off" required /></label>
+          <div class="grid4">
+            <label>Protein <input name="protein" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+            <label>Carbs <input name="carbs" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+            <label>Fat <input name="fat" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+            <label>Alcohol <input name="alcohol" inputmode="decimal" placeholder="0" autocomplete="off" /></label>
+          </div>
+          <p class="note" id="edit-note">Meals already built and past log entries keep the old numbers.</p>
+          <div class="edit-actions">
+            <button type="submit" class="add">Save</button>
+            <button type="button" id="edit-cancel">Cancel</button>
+          </div>
+          <p class="error" id="edit-error" role="alert"></p>
+        </form>
+      </section>
+
+      <section id="page-meals" class="page" hidden aria-labelledby="meals-heading">
+        <h1 class="page-title" id="meals-heading" tabindex="-1">Meals</h1>
+        <!-- Above the list for the same reason as on Foods. -->
+        <p class="status" id="meals-status" aria-live="polite"></p>
+        <!-- Filters the meal list and the meal builder on this page. -->
+        <input id="meal-search" class="search" type="search" placeholder="Search meals"
+               aria-label="Search meals" autocomplete="off" enterkeyhint="search" />
+
+        <ul id="meal-list" class="saved" aria-labelledby="meals-heading"></ul>
+        <p class="note" id="meals-empty">No meals yet.</p>
+        <details id="meal-new">
+          <summary>New meal</summary>
+          <form id="meal-form" novalidate>
+            <label>Meal name <input name="meal-name" autocomplete="off" /></label>
+            <ul id="meal-builder" class="builder" aria-label="Foods in this meal"></ul>
+            <p class="note" id="meal-builder-empty">Save a few foods first, then group them here.</p>
+            <p class="meta" id="meal-total"></p>
+            <button type="submit">Save meal</button>
+            <p class="error" id="meal-error" role="alert"></p>
           </form>
         </details>
       </section>
@@ -247,6 +272,12 @@
           <path d="M3 11h18a9 9 0 0 1-18 0Z" /><rect x="2" y="19" width="20" height="2.5" rx="1.25" />
         </svg>
         <span class="tab-label">Foods</span>
+      </a>
+      <a class="tab" id="tab-meals" href="#meals">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="3" y="4" width="18" height="4" rx="1.5" /><rect x="3" y="10" width="18" height="4" rx="1.5" /><rect x="3" y="16" width="18" height="4" rx="1.5" />
+        </svg>
+        <span class="tab-label">Meals</span>
       </a>
       <a class="tab" id="tab-goals" href="#goals">
         <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

@@ -406,6 +406,60 @@ export function deletedFoodText(name: string): string {
   return `Deleted ${name}. Today's numbers are unchanged.`;
 }
 
+/** Foods page: an edited food was stored. Meals and log entries keep their own copies. */
+export function editedFoodText(name: string): string {
+  return `Updated ${name}.`;
+}
+
+/** The five fields of a food form (new or edit), exactly as typed. */
+export interface FoodDraft {
+  name: string;
+  protein: string;
+  carbs: string;
+  fat: string;
+  alcohol: string;
+}
+
+/** The new-food and edit-food forms both reject a blank name with this sentence. */
+export const FOOD_NAME_ERROR = "Give the food a name.";
+
+/**
+ * The one validation rule for a saved food, shared by create and edit. Name: trimmed and
+ * capped like every stored name (sanitizeName), empty -> FOOD_NAME_ERROR. Each amount:
+ * blank -> 0, otherwise parseGrams, unreadable -> amountFieldError(key). The first failure
+ * wins, checked name first and then protein, carbs, fat, alcohol.
+ */
+export function parseFoodDraft(draft: FoodDraft): Omit<SavedItem, "id"> | string {
+  const name = sanitizeName(draft.name);
+  if (name === "") return FOOD_NAME_ERROR;
+  const amounts = { protein: 0, carbs: 0, fat: 0, alcohol: 0 };
+  for (const key of AMOUNT_KEYS) {
+    const raw = draft[key];
+    const grams = raw.trim() === "" ? 0 : parseGrams(raw);
+    if (grams === null) return amountFieldError(key);
+    amounts[key] = grams;
+  }
+  return { name, ...amounts };
+}
+
+/**
+ * Replaces the saved food with this id, keeping its id and its position. An unknown id is a
+ * no-op that returns `saved` itself, checked before validation. An invalid draft returns the
+ * error sentence. Never mutates `saved` or any item in it; only the first item with the id
+ * is replaced, because stored ids are not deduplicated.
+ */
+export function updateSavedItem(
+  saved: SavedItem[],
+  id: string,
+  draft: FoodDraft,
+): SavedItem[] | string {
+  const at = saved.findIndex((s) => s.id === id);
+  if (at === -1) return saved;
+  const parsed = parseFoodDraft(draft);
+  if (typeof parsed === "string") return parsed;
+  return saved.map((s, i) => (i === at ? { id, ...parsed } : s));
+}
+
 /** Add page: the new running total for the number that was just changed. */
 export function adjustedText(key: AmountKey, day: DayTotals): string {
   return `${AMOUNT_LABELS[key]} ${formatGrams(day[key])} g today. ${calories(day)} kcal.`;

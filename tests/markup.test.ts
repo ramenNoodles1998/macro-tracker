@@ -3,7 +3,8 @@ import mainSrc from "../src/main.ts?raw";
 import { AMOUNT_KEYS, MACRO_KEYS } from "../src/macros";
 
 const count = (haystack: string, needle: string): number => haystack.split(needle).length - 1;
-const ROUTES = ["today", "add", "foods", "goals"];
+// "meals" added when Meals split out of Foods into its own page and tab.
+const ROUTES = ["today", "add", "foods", "meals", "goals"];
 
 /** Every id main.ts looks up with el(). A missing one throws at page load. */
 const REQUIRED_IDS = [
@@ -51,6 +52,15 @@ const REQUIRED_IDS = [
   "meal-builder-empty",
   "meal-total",
   "meal-error",
+  // Meals page and the saved-food edit form.
+  "meals-heading",
+  "meals-status",
+  "meal-search",
+  "meal-new",
+  "edit-form",
+  "edit-note",
+  "edit-error",
+  "edit-cancel",
   "offline-notice",
   "offline-text",
   "offline-retry",
@@ -122,7 +132,7 @@ describe("main.ts conventions", () => {
   });
 });
 
-describe("four pages behind one hash router", () => {
+describe("five pages behind one hash router", () => {
   it.each(ROUTES)("ships a #page-%s section with the page class", (route) => {
     const tag = /<section id="page-[a-z]+"[^>]*>/g;
     const sections = html.match(tag) ?? [];
@@ -132,7 +142,8 @@ describe("four pages behind one hash router", () => {
   });
 
   it("hides every page but Today in the source, so a pre-script paint is not blank", () => {
-    expect(count(html, 'class="page" hidden')).toBe(3);
+    // 4: Add, Foods, Meals (added), Goals.
+    expect(count(html, 'class="page" hidden')).toBe(4);
     const today = /<section id="page-today"[^>]*>/.exec(html)?.[0] ?? "";
     expect(today).not.toContain("hidden");
   });
@@ -146,11 +157,12 @@ describe("four pages behind one hash router", () => {
   });
 
   it("gives each tab a text label and hides its glyph from assistive tech", () => {
-    expect(count(html, 'class="tab-label"')).toBe(4);
-    expect(count(html, 'class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"')).toBe(4);
+    // 5: the Meals tab was added.
+    expect(count(html, 'class="tab-label"')).toBe(5);
+    expect(count(html, 'class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"')).toBe(5);
   });
 
-  it.each(["today-heading", "add-heading", "saved-heading", "goals-heading"])(
+  it.each(["today-heading", "add-heading", "saved-heading", "meals-heading", "goals-heading"])(
     "makes #%s focusable, because focus moves to the heading on a route change",
     (id) => {
       expect(html).toContain(`id="${id}" tabindex="-1"`);
@@ -306,6 +318,7 @@ describe("per-page confirmations", () => {
   it.each([
     ["add", "add-status"],
     ["foods", "foods-status"],
+    ["meals", "meals-status"],
     ["goals", "goals-status"],
   ])("puts #%s's status line inside its own page", (route, id) => {
     expect(section(route)).toContain(`id="${id}" aria-live="polite"`);
@@ -313,14 +326,15 @@ describe("per-page confirmations", () => {
 
   it("gives each page exactly one live region, so none can talk over another", () => {
     for (const route of ROUTES) expect(count(section(route), 'aria-live="polite"')).toBe(1);
-    expect(count(html, "aria-live=")).toBe(4);
+    // 5: #meals-status added with the Meals page.
+    expect(count(html, "aria-live=")).toBe(5);
   });
 
   it("keeps the status line separate from the error line, which stays assertive", () => {
-    // 4 status elements: add-status, foods-status, goals-status, today-status
-    expect(count(html, 'class="status"')).toBe(4);
-    // adjust, saved-food, meal, and goals errors.
-    expect(count(html, 'role="alert"')).toBe(4);
+    // 5 status elements: add-status, foods-status, meals-status (added), goals-status, today-status
+    expect(count(html, 'class="status"')).toBe(5);
+    // adjust, saved-food, meal, goals, and edit-food (added) errors.
+    expect(count(html, 'role="alert"')).toBe(5);
     expect(html).not.toContain('class="status" role="alert"');
   });
 
@@ -331,6 +345,11 @@ describe("per-page confirmations", () => {
     expect(mainSrc).toContain("foodsStatus.textContent = deletedFoodText(");
     expect(mainSrc).toContain("addStatus.textContent = addedAmountsText(");
     expect(mainSrc).toContain("goalsStatus.textContent = goalsSavedText(");
+    // Meal actions report on the Meals page; an edit reports on Foods.
+    expect(mainSrc).toContain("mealsStatus.textContent = addedMealText(");
+    expect(mainSrc).toContain("mealsStatus.textContent = savedMealText(");
+    expect(mainSrc).toContain("mealsStatus.textContent = deletedFoodText(");
+    expect(mainSrc).toContain("foodsStatus.textContent = editedFoodText(");
   });
 
   it("clears last page's confirmation on a route change", () => {
@@ -404,9 +423,10 @@ describe("the connection notice", () => {
   });
 
   it("leaves the pinned per-page region counts exactly as they were", () => {
-    expect(count(html, "aria-live=")).toBe(4);
-    expect(count(html, 'class="status"')).toBe(4);
-    expect(count(html, 'role="alert"')).toBe(4);
+    // 5/5/5: the Meals page added one status line and the edit form one alert.
+    expect(count(html, "aria-live=")).toBe(5);
+    expect(count(html, 'class="status"')).toBe(5);
+    expect(count(html, 'role="alert"')).toBe(5);
   });
 
   it("ships the same sentence macros.ts would produce, plus a Reconnect button", () => {
@@ -415,9 +435,12 @@ describe("the connection notice", () => {
     expect(notice).toContain('type="button"');
   });
 
-  it("adds no fifth page, route or tab", () => {
-    expect(count(html, 'class="tab"')).toBe(4);
-    expect(count(html, "<section")).toBe(5); // four pages plus the today-log section
+  it("has exactly five pages, routes and tabs", () => {
+    // Meals is the fifth; the notice adds none of its own.
+    expect(count(html, 'class="tab"')).toBe(5);
+    expect(count(html, "<section")).toBe(6); // five pages plus the today-log section
+    expect(count(html, 'class="page"')).toBe(5);
+    expect(ROUTES).toHaveLength(5);
   });
 });
 
@@ -518,5 +541,124 @@ describe("UI fixes", () => {
     expect(mainSrc).toContain("goalFieldError(");
     // This one stays here: it belongs to the form, not to a single field.
     expect(mainSrc).toContain("Enter at least one value greater than 0.");
+  });
+});
+
+describe("Foods and Meals are separate pages", () => {
+  const section = (route: string): string => {
+    const at = html.indexOf(`id="page-${route}"`);
+    expect(at).toBeGreaterThan(-1);
+    return html.slice(at, html.indexOf("</section>", at));
+  };
+  const body = (name: string): string => {
+    const at = mainSrc.indexOf(`function ${name}(`);
+    expect(at).toBeGreaterThan(-1);
+    return mainSrc.slice(at, mainSrc.indexOf("\n}", at));
+  };
+
+  it("ships #page-meals hidden, labelled by a focusable heading", () => {
+    const tag = /<section id="page-meals"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(tag).toContain('class="page" hidden');
+    expect(tag).toContain('aria-labelledby="meals-heading"');
+    expect(section("meals")).toContain('<h1 class="page-title" id="meals-heading" tabindex="-1">Meals</h1>');
+  });
+
+  it("keeps meals on Meals and foods on Foods", () => {
+    for (const id of ["meal-list", "meal-new", "meal-search", "meal-builder", "meals-status", "meals-empty"]) {
+      expect(section("meals")).toContain(`id="${id}"`);
+      expect(section("foods")).not.toContain(`id="${id}"`);
+    }
+    for (const id of ["saved-list", "saved-new", "food-search", "edit-form", "foods-status", "saved-empty"]) {
+      expect(section("foods")).toContain(`id="${id}"`);
+      expect(section("meals")).not.toContain(`id="${id}"`);
+    }
+  });
+
+  it("ships both new-item forms collapsed", () => {
+    expect(html).toContain('<details id="saved-new">');
+    expect(html).toContain('<details id="meal-new">');
+  });
+
+  it("labels each search for what it filters", () => {
+    const food = /<input id="food-search"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(food).toContain('placeholder="Search foods"');
+    expect(food).toContain('aria-label="Search foods"');
+    const meal = /<input id="meal-search"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(meal).toContain('placeholder="Search meals"');
+    expect(meal).toContain('aria-label="Search meals"');
+  });
+
+  it("orders the tabs Today, Add, Foods, Meals, Goals", () => {
+    const order = [...html.matchAll(/<a class="tab" id="tab-([a-z]+)"/g)].map((m) => m[1]);
+    expect(order).toEqual(["today", "add", "foods", "meals", "goals"]);
+  });
+
+  it("routes #meals to its heading", () => {
+    expect(mainSrc).toContain('meals: "meals-heading"');
+    expect(body("clearStatuses")).toContain("mealsStatus");
+  });
+
+  it("filters each page from its own search box", () => {
+    const search = body("applySearch");
+    expect(search).toContain("filter(savedList, foodQuery)");
+    expect(search).toContain("filter(mealList, mealQuery)");
+    expect(search).toContain("filter(mealBuilder, mealQuery)");
+    expect(search).toContain("builderEmptyText(state.saved.length, mealQuery)");
+    expect(mainSrc).toContain('mealSearch.addEventListener("input", applySearch)');
+  });
+});
+
+describe("compact rows and the saved-food edit form", () => {
+  const body = (name: string): string => {
+    const at = mainSrc.indexOf(`function ${name}(`);
+    expect(at).toBeGreaterThan(-1);
+    return mainSrc.slice(at, mainSrc.indexOf("\n}", at));
+  };
+  const editForm = html.slice(html.indexOf('<form id="edit-form"'), html.indexOf("</form>", html.indexOf('<form id="edit-form"')));
+
+  it("builds each row's secondary actions behind a disclosure", () => {
+    expect(mainSrc).toContain('createElement("details")');
+    expect(mainSrc).toContain('createElement("summary")');
+  });
+
+  it("sends focus after a delete to a visible row's summary", () => {
+    const focus = body("focusAfterDelete");
+    expect(focus).toContain(":not([hidden])");
+    expect(focus).toContain("summary");
+    // Both lists use it; the meal list used to query its own buttons inline.
+    expect(mainSrc).toContain("focusAfterDelete(savedList, row, savedHeading)");
+    expect(mainSrc).toContain("focusAfterDelete(mealList, row, mealsHeading)");
+  });
+
+  it("finds a row by comparing ids, never by building a selector from one", () => {
+    expect(body("focusRow")).toContain('li.dataset["id"] !== id');
+    expect(mainSrc).not.toContain("[data-id=");
+  });
+
+  it("parks the edit form before the saved list is rebuilt", () => {
+    const render = body("renderSaved");
+    expect(render).toContain("closeEdit()");
+    expect(render.indexOf("closeEdit()")).toBeLessThan(render.indexOf("replaceChildren"));
+  });
+
+  it("validates create and edit with the same macros.ts helper", () => {
+    expect(mainSrc).toContain("parseFoodDraft(readDraft(savedForm))");
+    expect(mainSrc).toContain("updateSavedItem(state.saved, id, readDraft(editForm))");
+    expect(mainSrc).not.toContain("Give the food a name.");
+  });
+
+  it("ships one hidden edit form with Save, Cancel and the note", () => {
+    expect(html).toContain('<form id="edit-form" class="edit-form" hidden novalidate>');
+    expect(count(editForm, 'type="submit"')).toBe(1);
+    expect(editForm).toContain('<button type="button" id="edit-cancel">Cancel</button>');
+    expect(editForm).toContain('id="edit-error" role="alert"');
+    expect(count(editForm, 'inputmode="decimal"')).toBe(4);
+  });
+
+  it("says that meals and past log entries keep the old numbers", () => {
+    const note = /<p class="note" id="edit-note">([^<]*)<\/p>/.exec(html)?.[1] ?? "";
+    expect(note).toContain("keep the old numbers");
+    expect(note).toContain("Meals");
+    expect(note).toContain("log entries");
   });
 });
