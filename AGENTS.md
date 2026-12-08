@@ -419,3 +419,12 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   fix, a merge conflict whose resolution is a judgement call, a change that could lose or reshape
   stored data beyond a tested migration, a new dependency, a product decision the ACTIVE principle
   does not settle, or anything touching secrets, hosting/infra or repo settings.
+
+- 2026-12-08 — **The repo is public and has no self-hosted runner.** The `roman-wsl` runner was
+  deregistered and its files deleted, and `.github/workflows/agent-pipeline.yml`, `.github/RUNNER.md`
+  and `.github/actionlint.yaml` were removed. Only `ci` and `deploy` remain, both on
+  `ubuntu-latest`. Never add a `runs-on: self-hosted` job or re-register a runner on a public repo:
+  anyone who can open a pull request could run code on that machine. The local pipeline
+  (`.kiro/agents/pipeline-*.json`, `scripts/gate.py`, `tests/pipeline`) is unchanged and still runs
+  by hand. The AWS account ID and deploy role ARN are visible in `infra/` and old run logs; that is
+  accepted because the role trusts only `refs/heads/main` of this repo by immutable owner/repo ID.
