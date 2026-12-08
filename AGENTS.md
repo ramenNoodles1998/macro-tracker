@@ -386,3 +386,27 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   but 19 px better than before this change). To test the Reconnect success path while the
   browser flag still says offline, fulfil the probe with `context.route("**/manifest.webmanifest?probe=*")`;
   a capture `online` listener calling `stopImmediatePropagation` did not stop the app's listener.
+
+- 2026-12-08 — **Owner amendment to the ACTIVE product principle: past days are now viewable.**
+  The "no history UI" clause is lifted for one thing only: the **Today page can show any earlier
+  day** (same bars and log, read from `state.days`). It is not a new page or route: `viewDay` in
+  `src/main.ts` defaults to `today`, the ‹ / › buttons and a native `<input type="date">` (laid
+  invisibly over a 44px button face, so iOS opens its own date picker with no script) move it, and
+  the hash stays `#today`. Rules: adds always write to `today` and reset `viewDay`; any route change
+  resets to today; `›` is disabled on today and the picker's `max` is today; a past day is measured
+  against the current goals; Remove works on the shown day. Still no stats/trends/graphs over time.
+  Date arithmetic lives in `src/macros.ts` (`shiftDay`, `clampViewDay`, `dayTitle`, …), built from
+  a local noon `Date` so DST cannot skip a day; `tests/days.test.ts` walks a full year to pin it.
+  The `markup.test.ts` ban on `history`/`chart`/`calendar` in `src/main.ts` was kept (renamed) —
+  it still guards hash routing from the navigation-entry API — so describe the feature as "day
+  picker" / "past day" in that file.
+- 2026-12-08 — **Owner's page-usage ranking — judge layout and effort against it:** Today and
+  **Foods are used most** (every meal), **Add a little** (one-off numbers), **Goals almost never**
+  (set once). Applied: the tab bar is ordered Today, Foods, Add, Goals (pinned in
+  `tests/markup.test.ts`). Spend vertical space and polish on Today and Foods first; do not add
+  anything to Today that Goals could hold instead.
+- 2026-12-08 — Measured in Playwright at 375×568: the day-nav row is 44px (controls) instead of the
+  bare h1's ~31px; with `.day-nav { margin-bottom: 0.4rem }` empty Today is 589px of document height
+  vs 582px before. Baseline after this change: `npm test` **481 tests in 7 files**, build clean,
+  `npm run check:sw` 19/19. Branch `feat/past-days` was cut from `main` (12f8b66); the stale
+  `agent/foods-redesign` branch also points at main and holds nothing.
