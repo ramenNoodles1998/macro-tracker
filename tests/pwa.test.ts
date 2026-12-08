@@ -121,7 +121,8 @@ describe("src/style.css: phone layout", () => {
 
 describe("index.html inputs", () => {
   it("marks every numeric field as decimal and leaves the name field alone", () => {
-    expect(count(html, 'inputmode="decimal"')).toBe(11);
+    // 15: 4 Add + 4 new-food + 3 goals + 4 edit-food (added).
+    expect(count(html, 'inputmode="decimal"')).toBe(15);
     const nameField = /<input name="name"[^>]*>/.exec(html)?.[0] ?? "";
     expect(nameField).not.toContain("inputmode");
   });
@@ -220,6 +221,10 @@ describe("src/style.css: bottom tab bar", () => {
     expect(tabbar).toContain("position: fixed");
     expect(tabbar).toContain("inset: auto 0 0 0");
     expect(tabbar).toContain("padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px))");
+  });
+
+  it("splits the bar into five equal tabs", () => {
+    expect(rule("#tabbar")).toContain("grid-template-columns: repeat(5, 1fr)");
   });
 
   it("keeps every tab at a 44px tap target", () => {
@@ -391,5 +396,26 @@ describe("index.html copy budgets at 375px", () => {
     const hint = /<p class="note" id="goals-hint">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "";
     expect(text(hint).length).toBeLessThanOrEqual(110);
     expect(text(hint)).toContain("a few kcal from the number you typed");
+  });
+});
+
+describe("src/style.css: compact Foods and Meals rows", () => {
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  it("lets the hidden attribute beat display on the parked edit form and the row menu", () => {
+    expect(rule("#edit-form[hidden]")).toContain("display: none");
+    expect(rule(".row-menu")).toContain("display: flex");
+    expect(rule(".row-menu[hidden]")).toContain("display: none");
+  });
+
+  it("gives the row disclosure a 44px target without flex or grid, which Safari ignores", () => {
+    const summary = rule(".row-more > summary");
+    expect(summary).toContain("min-height: 2.75rem");
+    expect(summary).not.toContain("display: flex");
+    expect(summary).not.toContain("display: grid");
   });
 });

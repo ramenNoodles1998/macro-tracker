@@ -1,0 +1,27 @@
+{
+  "stage": "security",
+  "round": 1,
+  "findings": [
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": ".github/workflows/deploy.yml",
+      "line": 31,
+      "rule": "mutable-action-tag",
+      "title": "CI actions are referenced by mutable major-version tags rather than commit SHAs (pre-existing, not touched by this diff)",
+      "evidence": "`grep -n 'uses:' .github/workflows/*.yml` shows actions/checkout@v4 and actions/setup-node@v4 (agent-pipeline.yml:37,40; ci.yml:18,21; deploy.yml:24,25) and aws-actions/configure-aws-credentials@v4 (deploy.yml:31). `git diff --name-only 12f8b66..33d2252` lists no .github/ file. Same slug and severity as earlier rounds (security-r20261207-125204-1.json).",
+      "suggested_fix": "Follow-up only: pin third-party actions to full commit SHAs with the version in a trailing comment, deploy.yml:31 first since that job assumes an AWS role.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "index.html",
+      "rule": "no-content-security-policy",
+      "title": "No Content-Security-Policy is declared; defence in depth only, and this diff does not make it worse (pre-existing)",
+      "evidence": "`grep -c 'Content-Security-Policy' index.html` returns 0. This diff adds no injection sink and no external origin: `grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|document\\.write|\\beval\\s*\\(|new Function|https?://' src/main.ts src/macros.ts index.html` returns nothing. Tracked under this slug at P3 in prior rounds.",
+      "suggested_fix": "Follow-up only: if a hosting layer is added, send a same-origin CSP response header (default-src 'self'; object-src 'none'; base-uri 'none').",
+      "on_changed_lines": false
+    }
+  ]
+}

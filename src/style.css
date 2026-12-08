@@ -206,7 +206,7 @@ summary:focus-visible {
   position: fixed;
   inset: auto 0 0 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   background: var(--card);
   border-top: 1px solid var(--field-border);
   padding-top: 4px;
@@ -424,9 +424,8 @@ summary:focus-visible {
   margin-top: 1rem;
 }
 
-/* Tight under the meals list so meals and foods share the first screen. */
 #meal-new {
-  margin-top: 0.25rem;
+  margin-top: 1rem;
 }
 
 #saved-new summary,
@@ -537,6 +536,66 @@ label {
   display: flex;
   align-items: center;
   gap: 0.25rem;
+}
+
+/* Foods and Meals rows: Add stays on the first line when a row's disclosure opens. Log
+   rows keep the centred alignment from the shared rule above. */
+.saved > li {
+  align-items: start;
+}
+
+/* The row's text column is its disclosure. No flex or grid here: Safari ignores both on
+   <summary>, so the name stays inline beside the native marker and the numbers drop to
+   their own line. */
+.row-more > summary {
+  cursor: pointer;
+  min-height: 2.75rem;
+  padding: 0.1rem 0;
+}
+
+.row-more > summary .meta {
+  display: block;
+}
+
+.row-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+
+/* display:flex above would otherwise beat the hidden attribute while the edit form is open. */
+.row-menu[hidden] {
+  display: none;
+}
+
+.row-menu .meta {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.row-menu button.edit {
+  background: transparent;
+  padding: 0.4rem 0.5rem;
+}
+
+.edit-form {
+  margin-top: 0.4rem;
+}
+
+/* `form { display: grid }` beats the hidden attribute, and the parked form ships hidden. */
+#edit-form[hidden] {
+  display: none;
+}
+
+.edit-form .grid4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.edit-actions {
+  display: flex;
+  gap: 0.4rem;
 }
 
 .saved .name,
