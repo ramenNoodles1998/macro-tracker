@@ -11,9 +11,14 @@ import {
   builderEmptyText,
   calorieProgress,
   calories,
+  clampViewDay,
   coerceState,
   connectionNoticeText,
   dayDataFor,
+  dayEmptyText,
+  dayLogHeading,
+  dayShownText,
+  dayTitle,
   dayTotalsFor,
   deletedFoodText,
   editedFoodText,
@@ -35,12 +40,13 @@ import {
   parseGrams,
   reconnectButtonText,
   remainderText,
-  removedEntryText,
+  removedDayEntryText,
   removeLogEntry,
   savedFoodText,
   setCalorieGoal,
   setDayData,
   setMacroGoalAnchored,
+  shiftDay,
   goalsFromSplit,
   moveSplitHandle,
   nearestSplitHandle,
@@ -71,6 +77,11 @@ import { loadState, saveState } from "./storage";
 
 let state = loadState();
 let today = localDay();
+/**
+ * The day the Today page is showing. Normally `today`; the arrows and the date picker
+ * move it back to an earlier day. Every add still lands on `today`.
+ */
+let viewDay = today;
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -92,6 +103,11 @@ const todayLogEmpty = el("today-log-empty");
 const todayStatus = el("today-status");
 const addForm = el<HTMLFormElement>("add-form");
 const drinkFill = el<HTMLButtonElement>("drink-fill");
+const todayHeading = el("today-heading");
+const todayLogHeading = el("today-log-heading");
+const dayPrev = el<HTMLButtonElement>("day-prev");
+const dayNext = el<HTMLButtonElement>("day-next");
+const dayPicker = el<HTMLInputElement>("day-picker");
 
 /*
  * One confirmation line per page. Every number the app keeps is painted on Today, which
@@ -163,6 +179,13 @@ function showRoute(route: Route, moveFocus: boolean): void {
   }
   // A confirmation belongs to the tap that earned it, not to the next visit.
   clearStatuses();
+  // The tab says "Today", so arriving from any tab shows today, not the last day looked at.
+  if (viewDay !== today) {
+    viewDay = today;
+    renderTotals();
+    renderLog();
+  }
+  renderDayNav();
   // Repaint the goal fields from state: a rejected entry is the only thing that can put
   // text in a field that state does not hold, and leaving and returning must clear it.
   renderGoals();
@@ -176,15 +199,16 @@ function showRoute(route: Route, moveFocus: boolean): void {
  */
 function commitAdd(entry: LogEntry): void {
   today = localDay();
+  viewDay = today;
   state = addLogEntry(state, today, entry);
   saveState(state);
   renderTotals();
   renderLog();
 }
 
-/** Removes a log entry from today (by id), saves, and re-renders. */
+/** Removes a log entry from the day being shown (by id), saves, and re-renders. */
 function commitRemove(id: string): void {
-  state = removeLogEntry(state, today, id);
+  state = removeLogEntry(state, viewDay, id);
   saveState(state);
   renderTotals();
   renderLog();
@@ -443,9 +467,9 @@ function renderBar(key: "kcal" | MacroKey, p: Progress, unit: string): void {
   if (fill instanceof HTMLElement) fill.style.width = `${p.percent}%`;
 }
 
-/** Repaints today's numbers and the four bars. Leaves the saved list alone. */
+/** Repaints the shown day's numbers and the four bars. Leaves the saved list alone. */
 function renderTotals(): void {
-  const day = dayTotalsFor(state, today);
+  const day = dayTotalsFor(state, viewDay);
   kcalEl.textContent = String(calories(day));
 
   for (const key of AMOUNT_KEYS) el(`${key}-value`).textContent = formatGrams(day[key]);
@@ -455,13 +479,45 @@ function renderTotals(): void {
   for (const key of MACRO_KEYS) renderBar(key, progress[key], "g");
 }
 
-/** Rebuilds the today log section, newest first. */
+/** Rebuilds the shown day's log section, newest first. */
 function renderLog(): void {
-  const data = dayDataFor(state, today);
+  const data = dayDataFor(state, viewDay);
   const entries = [...data.log].reverse();
   todayLog.replaceChildren(...entries.map((e) => logRow(e)));
   todayLogEmpty.hidden = entries.length > 0;
+  todayLogEmpty.textContent = dayEmptyText(viewDay, today);
 }
+
+/** Heading, log label, arrows and picker for the shown day. */
+function renderDayNav(): void {
+  todayHeading.textContent = dayTitle(viewDay, today);
+  todayLogHeading.textContent = dayLogHeading(viewDay, today);
+  todayLog.setAttribute("aria-label", `${dayLogHeading(viewDay, today)} entries`);
+  dayPicker.max = today;
+  if (dayPicker !== document.activeElement) dayPicker.value = viewDay;
+  const atToday = viewDay >= today;
+  // A disabled button drops focus to <body>, so hand it to its neighbour first.
+  if (atToday && dayNext === document.activeElement) dayPrev.focus();
+  dayNext.disabled = atToday;
+}
+
+/** Shows another day on the Today page and says where it landed. */
+function showDay(key: string): void {
+  viewDay = clampViewDay(key, today);
+  renderTotals();
+  renderLog();
+  renderDayNav();
+  const data = dayDataFor(state, viewDay);
+  todayStatus.textContent = dayShownText(viewDay, today, sumLog(data.log), data.log.length);
+}
+
+dayPrev.addEventListener("click", () => showDay(shiftDay(viewDay, -1)));
+dayNext.addEventListener("click", () => showDay(shiftDay(viewDay, 1)));
+dayPicker.addEventListener("change", () => {
+  // A cleared picker (iOS has a Clear button) means "back to today".
+  showDay(dayPicker.value === "" ? today : dayPicker.value);
+  dayPicker.value = viewDay;
+});
 
 /** Builds one log entry list item. */
 function logRow(entry: LogEntry): HTMLLIElement {
@@ -498,8 +554,8 @@ function logRow(entry: LogEntry): HTMLLIElement {
   removeBtn.setAttribute("aria-label", `Remove ${entry.label} at ${formatLogTime(entry.time)}`);
   removeBtn.addEventListener("click", () => {
     commitRemove(entry.id);
-    const updatedDay = dayTotalsFor(state, today);
-    todayStatus.textContent = removedEntryText(entry.label, updatedDay);
+    const updatedDay = dayTotalsFor(state, viewDay);
+    todayStatus.textContent = removedDayEntryText(entry.label, viewDay, today, updatedDay);
     focusAfterLogDelete();
   });
 
@@ -519,7 +575,7 @@ function focusAfterLogDelete(): void {
   if (buttons.length > 0) {
     buttons[0]?.focus();
   } else {
-    el("today-log-heading").focus();
+    todayLogHeading.focus();
   }
 }
 
@@ -976,9 +1032,12 @@ for (const which of ["a", "b"] as const) {
 function checkDayRollover(): void {
   const now = localDay();
   if (now === today) return;
+  // Someone watching today keeps watching today; someone looking back stays put.
+  if (viewDay === today) viewDay = now;
   today = now;
   renderTotals();
   renderLog();
+  renderDayNav();
 }
 
 window.setInterval(checkDayRollover, 30_000);

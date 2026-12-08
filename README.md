@@ -1,7 +1,7 @@
 # Macro Counter
 
 Personal, single-user macro counter. Deliberately tiny: five short pages behind a bottom tab
-bar, no framework, no accounts, no server, no history UI.
+bar, no framework, no accounts, no server.
 
 **Today** shows protein, carbs, fat and calories as a bar graph against their goals, plus
 alcohol as a number. **Add** has +/- buttons for all four numbers (a number never drops below 0)
@@ -9,7 +9,8 @@ and a one-tap standard drink (14 g of alcohol). **Foods** holds saved foods you 
 with one tap, and **Meals** holds named groups of those foods, added as one entry. Each has its
 own search, and each row keeps its less common actions (Edit and Delete for a food, Delete for a
 meal) behind a tap on the row. Editing a saved food changes only that food: meals already built
-and entries already in a day's log keep the numbers they were made with. **Goals** holds four linked values: calories, protein, carbs and fat.
+and entries already in a day's log keep the numbers they were made with. **Goals** holds four linked values: calories, protein,
+carbs and fat.
 
 Calories are always derived from grams — 4 kcal/g for protein and carbs, 9 for fat, 7 for
 alcohol. There is no calorie field anywhere, for today or for a goal's total. The calorie *goal*
@@ -23,8 +24,14 @@ Alcohol counts toward calories but never has a goal.
 Each page is one URL hash — `#today`, `#add`, `#foods`, `#meals`, `#goals` — so reload, the back gesture
 and a bookmark all work, and the installed app opens on Today.
 
-The numbers reset at local midnight. Previous days stay in localStorage, but nothing in the UI
-shows them.
+The numbers reset at local midnight. Previous days stay in localStorage, and the Today page can
+show any of them: the ‹ and › buttons beside the heading step one day at a time, and the date
+button opens the phone's own date picker. A past day shows its bars and its log, measured against
+your *current* goals (goals are not stored per day), and you can remove a wrong entry from it.
+Adding food always goes to today, and tapping the Today tab always comes back to today.
+
+The tabs run in order of use: Today and Foods get used at every meal, Add now and then for a
+one-off number, and Goals is set once and rarely touched.
 
 When the phone loses its connection, a notice appears above whichever page you are on: entries
 still save on this phone, and a **Reconnect** button re-checks the network on demand and says

@@ -386,6 +386,49 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   but 19 px better than before this change). To test the Reconnect success path while the
   browser flag still says offline, fulfil the probe with `context.route("**/manifest.webmanifest?probe=*")`;
   a capture `online` listener calling `stopImmediatePropagation` did not stop the app's listener.
+
+- 2026-12-08 — **Owner amendment to the ACTIVE product principle: past days are now viewable.**
+  The "no history UI" clause is lifted for one thing only: the **Today page can show any earlier
+  day** (same bars and log, read from `state.days`). It is not a new page or route: `viewDay` in
+  `src/main.ts` defaults to `today`, the ‹ / › buttons and a native `<input type="date">` (laid
+  invisibly over a 44px button face, so iOS opens its own date picker with no script) move it, and
+  the hash stays `#today`. Rules: adds always write to `today` and reset `viewDay`; any route change
+  resets to today; `›` is disabled on today and the picker's `max` is today; a past day is measured
+  against the current goals; Remove works on the shown day. Still no stats/trends/graphs over time.
+  Date arithmetic lives in `src/macros.ts` (`shiftDay`, `clampViewDay`, `dayTitle`, …), built from
+  a local noon `Date` so DST cannot skip a day; `tests/days.test.ts` walks a full year to pin it.
+  The `markup.test.ts` ban on `history`/`chart`/`calendar` in `src/main.ts` was kept (renamed) —
+  it still guards hash routing from the navigation-entry API — so describe the feature as "day
+  picker" / "past day" in that file.
+- 2026-12-08 — **Owner's page-usage ranking — judge layout and effort against it:** Today and
+  **Foods are used most** (every meal), **Add a little** (one-off numbers), **Goals almost never**
+  (set once). Applied: the tab bar is ordered Today, Foods, Add, Goals (pinned in
+  `tests/markup.test.ts`). Spend vertical space and polish on Today and Foods first; do not add
+  anything to Today that Goals could hold instead.
+- 2026-12-08 — Measured in Playwright at 375×568: the day-nav row is 44px (controls) instead of the
+  bare h1's ~31px; with `.day-nav { margin-bottom: 0.4rem }` empty Today is 589px of document height
+  vs 582px before. Baseline after this change: `npm test` **481 tests in 7 files**, build clean,
+  `npm run check:sw` 19/19. Branch `feat/past-days` was cut from `main` (12f8b66); the stale
+  `agent/foods-redesign` branch also points at main and holds nothing.
+
+- 2026-12-08 — **Owner standing instruction: push and merge without asking.** In this repo, once
+  `npm run build` and `npm test` pass (and `npm run check:sw` for anything touching the worker or
+  build), push the feature branch, open a PR and squash-merge it into `main` with `gh` — no need to
+  wait for the owner. Still work on a branch, never commit straight to `main`, never force-push.
+  **Stop and ask instead** when something genuinely needs the owner: a failing check you cannot
+  fix, a merge conflict whose resolution is a judgement call, a change that could lose or reshape
+  stored data beyond a tested migration, a new dependency, a product decision the ACTIVE principle
+  does not settle, or anything touching secrets, hosting/infra or repo settings.
+
+- 2026-12-08 — **The repo is public and has no self-hosted runner.** The `roman-wsl` runner was
+  deregistered and its files deleted, and `.github/workflows/agent-pipeline.yml`, `.github/RUNNER.md`
+  and `.github/actionlint.yaml` were removed. Only `ci` and `deploy` remain, both on
+  `ubuntu-latest`. Never add a `runs-on: self-hosted` job or re-register a runner on a public repo:
+  anyone who can open a pull request could run code on that machine. The local pipeline
+  (`.kiro/agents/pipeline-*.json`, `scripts/gate.py`, `tests/pipeline`) is unchanged and still runs
+  by hand. The AWS account ID and deploy role ARN are visible in `infra/` and old run logs; that is
+  accepted because the role trusts only `refs/heads/main` of this repo by immutable owner/repo ID.
+
 - 2026-12-08 — **Five pages: Today, Add, Foods, Meals, Goals** (`ROUTES` in `src/main.ts`, tab
   order pinned in `tests/markup.test.ts`). Meals split out of Foods into `#page-meals`
   (`#meals-heading`, its own `#meals-status`, `#meal-search` filtering `#meal-list` and
@@ -418,3 +461,14 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   about those two is stale; the inline meal-delete focus code (12f8b66 main.ts:536-539) did
   not skip hidden rows and is now `focusAfterDelete(mealList, …)`. `meals-heading` was
   `el()`'d in main.ts but missing from `REQUIRED_IDS`; it is pinned now.
+
+- 2026-12-08 — **Correction to the "Five pages: Today, Add, Foods, Meals, Goals" bullet above:** the
+  tab order on `main` is **Today, Foods, Meals, Add, Goals**. The foods redesign was built from
+  12f8b66 in the spec's order, then merged with `main` after the owner's usage ranking (Today and
+  Foods every meal, Add a little, Goals almost never) had landed; Meals sits beside Foods because
+  both are used at every meal. `tests/markup.test.ts` pins the exact order. `ROUTES` in
+  `src/main.ts` is still listed as today/add/foods/meals/goals; it drives lookups only, never the
+  visible order. Both features coexist: Foods/Meals adds go through `commitAdd`, which resets
+  `viewDay` to today, so adding from a food while a past day was last shown still lands on today.
+  Measured after the merge: `npm test` 540 tests in 9 files, build clean, `npm run check:sw` 19/19;
+  in Playwright at 375×568 all five tabs are 75×44 px.

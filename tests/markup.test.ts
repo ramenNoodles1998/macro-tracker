@@ -64,6 +64,9 @@ const REQUIRED_IDS = [
   "offline-notice",
   "offline-text",
   "offline-retry",
+  "day-prev",
+  "day-next",
+  "day-picker",
 ];
 
 describe("index.html element contract", () => {
@@ -103,7 +106,9 @@ describe("main.ts conventions", () => {
     expect(mainSrc).not.toContain("insertAdjacentHTML");
   });
 
-  it("has no history UI", () => {
+  // Past days are shown through a native date input, so none of these words is needed:
+  // "history" would mean the navigation-entry API, which hash routing must not touch.
+  it("keeps the navigation-entry API and widget-library names out of main.ts", () => {
     for (const banned of ["history", "chart", "calendar"]) {
       expect(mainSrc.toLowerCase()).not.toContain(banned);
     }
@@ -435,6 +440,21 @@ describe("the connection notice", () => {
     expect(notice).toContain('type="button"');
   });
 
+  it("orders the tabs by how often each page is used", () => {
+    // Meals sits next to Foods: both are used at every meal.
+    const order = ["today", "foods", "meals", "add", "goals"].map((r) => html.indexOf(`id="tab-${r}"`));
+    expect(order.every((at) => at > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it("keeps the day controls in the Today heading row, with a native date input", () => {
+    const today = html.slice(html.indexOf('id="page-today"'), html.indexOf('class="bars"'));
+    expect(today).toContain('class="day-nav"');
+    expect(today).toContain('id="today-heading" tabindex="-1"');
+    expect(today).toContain('<input type="date" id="day-picker"');
+    expect(today).toContain('id="day-next" class="day-step" aria-label="Next day" disabled');
+  });
+
   it("has exactly five pages, routes and tabs", () => {
     // Meals is the fifth; the notice adds none of its own.
     expect(count(html, 'class="tab"')).toBe(5);
@@ -588,9 +608,9 @@ describe("Foods and Meals are separate pages", () => {
     expect(meal).toContain('aria-label="Search meals"');
   });
 
-  it("orders the tabs Today, Add, Foods, Meals, Goals", () => {
+  it("orders the tabs Today, Foods, Meals, Add, Goals", () => {
     const order = [...html.matchAll(/<a class="tab" id="tab-([a-z]+)"/g)].map((m) => m[1]);
-    expect(order).toEqual(["today", "add", "foods", "meals", "goals"]);
+    expect(order).toEqual(["today", "foods", "meals", "add", "goals"]);
   });
 
   it("routes #meals to its heading", () => {
