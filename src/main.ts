@@ -21,6 +21,7 @@ import {
   updateSavedItem,
   type FoodDraft,
   emptyDayData,
+  focusIndexAfterDelete,
   formatGrams,
   formatLogTime,
   goalCalories,
@@ -282,7 +283,7 @@ function savedRow(item: SavedItem): HTMLLIElement {
   const remove = actionButton("remove", "Delete", `Delete saved food ${item.name}`);
   remove.addEventListener("click", () => {
     if (!window.confirm(`Delete "${item.name}"?`)) return;
-    const row = state.saved.findIndex((s) => s.id === item.id);
+    const row = focusTargetAfterDelete(savedList, li);
     state = { ...state, saved: state.saved.filter((s) => s.id !== item.id) };
     saveState(state);
     renderSaved();
@@ -306,9 +307,22 @@ function savedRow(item: SavedItem): HTMLLIElement {
  */
 function focusAfterDelete(list: HTMLUListElement, row: number, fallback: HTMLElement): void {
   const targets = list.querySelectorAll<HTMLElement>(":scope > li:not([hidden]) > details > summary");
-  const next = targets[Math.min(row, targets.length - 1)];
+  const next = row < 0 ? undefined : targets[row];
   if (next) next.focus();
   else fallback.focus();
+}
+
+/**
+ * Read before the re-render: the visible-row index focus should land on once `li` is gone
+ * (see focusIndexAfterDelete). The row's position in the full list is not that index while
+ * a search hides rows above it.
+ */
+function focusTargetAfterDelete(list: HTMLUListElement, li: HTMLLIElement): number {
+  const rows = [...list.querySelectorAll<HTMLLIElement>(":scope > li")];
+  return focusIndexAfterDelete(
+    rows.map((r) => !r.hidden),
+    rows.indexOf(li),
+  );
 }
 
 /**
@@ -640,7 +654,7 @@ function mealRow(meal: Meal): HTMLLIElement {
   const remove = actionButton("remove", "Delete", `Delete meal ${meal.name}`);
   remove.addEventListener("click", () => {
     if (!window.confirm(`Delete meal "${meal.name}"?`)) return;
-    const row = state.meals.findIndex((m) => m.id === meal.id);
+    const row = focusTargetAfterDelete(mealList, li);
     state = { ...state, meals: state.meals.filter((m) => m.id !== meal.id) };
     saveState(state);
     renderMeals();

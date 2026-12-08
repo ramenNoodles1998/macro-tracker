@@ -1022,6 +1022,26 @@ export function matchesSearch(text: string, query: string): boolean {
     .every((w) => hay.includes(w));
 }
 
+/**
+ * Where keyboard focus goes after deleting row `deleted` from a filtered list. `visible`
+ * holds every row's visibility *before* the delete, in list order, and `deleted` is an
+ * index into that full list. The result is an index into the rows still visible after the
+ * delete: the visible row that took the deleted one's place, the last visible row when
+ * nothing visible followed it, or -1 when no visible row is left (focus the heading).
+ * Hidden rows before the deleted one do not count, which is what keeps focus on the next
+ * row the user can actually see while a search is active.
+ */
+export function focusIndexAfterDelete(visible: readonly boolean[], deleted: number): number {
+  let before = 0;
+  let left = 0;
+  visible.forEach((shown, i) => {
+    if (!shown || i === deleted) return;
+    left += 1;
+    if (i < deleted) before += 1;
+  });
+  return left === 0 ? -1 : Math.min(before, left - 1);
+}
+
 /** Foods page: a meal was stored. */
 export function savedMealText(meal: Meal): string {
   return `Saved meal ${meal.name}: ${calories(mealTotals(meal))} kcal.`;
