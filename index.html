@@ -39,7 +39,20 @@
       <!-- Four pages, one per hash route. Only #page-today ships visible, so a paint that
            lands before the module runs shows Today rather than a blank screen. -->
       <section id="page-today" class="page" aria-labelledby="today-heading">
-        <h1 class="page-title" id="today-heading" tabindex="-1">Today</h1>
+        <!-- The heading shares its row with the day controls, so looking back at an
+             earlier day costs no extra height. The picker is the native date input laid
+             invisibly over a 44px button face: a tap opens the phone's own date picker. -->
+        <div class="day-nav">
+          <h1 class="page-title" id="today-heading" tabindex="-1">Today</h1>
+          <button type="button" id="day-prev" class="day-step" aria-label="Previous day">&lsaquo;</button>
+          <label class="day-pick" id="day-pick-label">
+            <svg class="day-pick-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2" /><rect x="3" y="5" width="18" height="5" rx="2" /><rect x="7" y="2" width="2" height="5" rx="1" /><rect x="15" y="2" width="2" height="5" rx="1" />
+            </svg>
+            <input type="date" id="day-picker" aria-label="Pick a day to show" />
+          </label>
+          <button type="button" id="day-next" class="day-step" aria-label="Next day" disabled>&rsaquo;</button>
+        </div>
 
         <div class="bars">
           <div class="bar-row" data-key="kcal">
@@ -227,7 +240,8 @@
       </section>
     </main>
 
-    <!-- Plain links, not the ARIA tabs pattern: the hash is the state, so anchors give
+    <!-- Tabs run in order of use: Today and Foods every meal, Add now and then, Goals
+         almost never once set. Plain links, not the ARIA tabs pattern: the hash is the state, so anchors give
          reload, the back gesture and keyboard support with no JavaScript of their own. -->
     <nav id="tabbar" aria-label="Sections">
       <a class="tab" id="tab-today" href="#today" aria-current="page">
@@ -236,17 +250,17 @@
         </svg>
         <span class="tab-label">Today</span>
       </a>
-      <a class="tab" id="tab-add" href="#add">
-        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <rect x="10.5" y="4" width="3" height="16" rx="1.5" /><rect x="4" y="10.5" width="16" height="3" rx="1.5" />
-        </svg>
-        <span class="tab-label">Add</span>
-      </a>
       <a class="tab" id="tab-foods" href="#foods">
         <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path d="M3 11h18a9 9 0 0 1-18 0Z" /><rect x="2" y="19" width="20" height="2.5" rx="1.25" />
         </svg>
         <span class="tab-label">Foods</span>
+      </a>
+      <a class="tab" id="tab-add" href="#add">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="10.5" y="4" width="3" height="16" rx="1.5" /><rect x="4" y="10.5" width="16" height="3" rx="1.5" />
+        </svg>
+        <span class="tab-label">Add</span>
       </a>
       <a class="tab" id="tab-goals" href="#goals">
         <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

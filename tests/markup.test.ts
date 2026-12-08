@@ -54,6 +54,9 @@ const REQUIRED_IDS = [
   "offline-notice",
   "offline-text",
   "offline-retry",
+  "day-prev",
+  "day-next",
+  "day-picker",
 ];
 
 describe("index.html element contract", () => {
@@ -93,7 +96,9 @@ describe("main.ts conventions", () => {
     expect(mainSrc).not.toContain("insertAdjacentHTML");
   });
 
-  it("has no history UI", () => {
+  // Past days are shown through a native date input, so none of these words is needed:
+  // "history" would mean the navigation-entry API, which hash routing must not touch.
+  it("keeps the navigation-entry API and widget-library names out of main.ts", () => {
     for (const banned of ["history", "chart", "calendar"]) {
       expect(mainSrc.toLowerCase()).not.toContain(banned);
     }
@@ -413,6 +418,20 @@ describe("the connection notice", () => {
     expect(notice).toContain("No connection. Entries still save on this phone.");
     expect(notice).toContain(">Reconnect<");
     expect(notice).toContain('type="button"');
+  });
+
+  it("orders the tabs by how often each page is used", () => {
+    const order = ["today", "foods", "add", "goals"].map((r) => html.indexOf(`id="tab-${r}"`));
+    expect(order.every((at) => at > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it("keeps the day controls in the Today heading row, with a native date input", () => {
+    const today = html.slice(html.indexOf('id="page-today"'), html.indexOf('class="bars"'));
+    expect(today).toContain('class="day-nav"');
+    expect(today).toContain('id="today-heading" tabindex="-1"');
+    expect(today).toContain('<input type="date" id="day-picker"');
+    expect(today).toContain('id="day-next" class="day-step" aria-label="Next day" disabled');
   });
 
   it("adds no fifth page, route or tab", () => {

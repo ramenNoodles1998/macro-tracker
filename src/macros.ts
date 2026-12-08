@@ -977,3 +977,82 @@ export function savedMealText(meal: Meal): string {
 export function addedMealText(meal: Meal, day: DayTotals): string {
   return `Added ${meal.name}: ${amountsText(mealTotals(meal))}. Today ${calories(day)} kcal.`;
 }
+
+/* ---------------------------------------------------------------------------
+ * Past days. Today's page can show any earlier day: the same bars and log, read from
+ * `state.days`. Dates stay local `yyyy-mm-dd` keys, and all arithmetic goes through a
+ * local Date built from the parts, so a daylight-saving change cannot skip or repeat a day.
+ * ------------------------------------------------------------------------ */
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+/** Parses a `yyyy-mm-dd` key into a local Date at noon, or null if it is not a real day. */
+function dayDate(key: string): Date | null {
+  if (!isDayKey(key)) return null;
+  const [y, m, d] = key.split("-").map(Number) as [number, number, number];
+  const date = new Date(y, m - 1, d, 12);
+  // Rejects 2026-02-30 and friends, which Date would silently roll into March.
+  return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d ? date : null;
+}
+
+/** True for a real calendar date written as `yyyy-mm-dd`. */
+export function isRealDay(key: string): boolean {
+  return dayDate(key) !== null;
+}
+
+/** The day `delta` days from `key`. An invalid key is returned unchanged. */
+export function shiftDay(key: string, delta: number): string {
+  const date = dayDate(key);
+  if (date === null || !Number.isFinite(delta)) return key;
+  date.setDate(date.getDate() + Math.trunc(delta));
+  return localDay(date);
+}
+
+/**
+ * The day a picker value or arrow press should land on: a real day no later than today.
+ * Anything else (blank, malformed, future) falls back to `today`.
+ */
+export function clampViewDay(key: string, today: string): string {
+  if (!isRealDay(key) || !isRealDay(today)) return today;
+  return key > today ? today : key;
+}
+
+/** "Thu 4 Dec", with the year added when it is not the current one. */
+export function shortDate(key: string, today: string): string {
+  const date = dayDate(key);
+  if (date === null) return key;
+  const base = `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return key.slice(0, 4) === today.slice(0, 4) ? base : `${base} ${date.getFullYear()}`;
+}
+
+/** The heading on the day page: "Today", "Yesterday", or the short date. */
+export function dayTitle(key: string, today: string): string {
+  if (key === today) return "Today";
+  if (key === shiftDay(today, -1)) return "Yesterday";
+  return shortDate(key, today);
+}
+
+/** The label above a day's log. */
+export function dayLogHeading(key: string, today: string): string {
+  if (key === today) return "Today's log";
+  if (key === shiftDay(today, -1)) return "Yesterday's log";
+  return `Log for ${shortDate(key, today)}`;
+}
+
+/** What the log says when a day has no entries. */
+export function dayEmptyText(key: string, today: string): string {
+  return key === today ? "No entries yet." : "Nothing logged this day.";
+}
+
+/** Announced after moving to another day, so a screen reader hears where it landed. */
+export function dayShownText(key: string, today: string, day: DayTotals, entries: number): string {
+  const what = entries === 0 ? "nothing logged" : `${entries} ${entries === 1 ? "entry" : "entries"}, ${calories(day)} kcal`;
+  return `${dayTitle(key, today)}: ${what}.`;
+}
+
+/** Status after removing an entry from the day being shown. */
+export function removedDayEntryText(label: string, key: string, today: string, day: DayTotals): string {
+  return key === today ? removedEntryText(label, day) : `Removed ${label}. ${dayTitle(key, today)} ${calories(day)} kcal.`;
+}
+
