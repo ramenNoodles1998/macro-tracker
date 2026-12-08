@@ -410,3 +410,12 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   vs 582px before. Baseline after this change: `npm test` **481 tests in 7 files**, build clean,
   `npm run check:sw` 19/19. Branch `feat/past-days` was cut from `main` (12f8b66); the stale
   `agent/foods-redesign` branch also points at main and holds nothing.
+
+- 2026-12-08 — **Owner standing instruction: push and merge without asking.** In this repo, once
+  `npm run build` and `npm test` pass (and `npm run check:sw` for anything touching the worker or
+  build), push the feature branch, open a PR and squash-merge it into `main` with `gh` — no need to
+  wait for the owner. Still work on a branch, never commit straight to `main`, never force-push.
+  **Stop and ask instead** when something genuinely needs the owner: a failing check you cannot
+  fix, a merge conflict whose resolution is a judgement call, a change that could lose or reshape
+  stored data beyond a tested migration, a new dependency, a product decision the ACTIVE principle
+  does not settle, or anything touching secrets, hosting/infra or repo settings.
