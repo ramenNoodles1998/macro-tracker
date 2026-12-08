@@ -4,5 +4,9 @@
     "blocking": [
       "qa|src/main.ts|focus-after-delete-wrong-row-when-filtered"
     ]
+  },
+  {
+    "round": 2,
+    "blocking": []
   }
 ]
