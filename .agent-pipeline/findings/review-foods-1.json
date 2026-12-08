@@ -1,0 +1,50 @@
+{
+  "stage": "review",
+  "round": 1,
+  "findings": [
+    {
+      "category": "functionality",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 515,
+      "rule": "edit-draft-dropped-by-rerender",
+      "title": "Saving a new food while an edit is open silently discards the typed edit",
+      "evidence": "src/main.ts:513-515 `function renderSaved(): void { if (editing) closeEdit(); ...` and the new-food submit handler calls renderSaved() (src/main.ts:603). closeEdit() runs editForm.reset() and collapses the row, so with Eggs in edit mode and the New food form saved, the half-typed Eggs values vanish with no message. Both forms are on the Foods page, so the sequence is reachable, but it needs two forms open at once, which is rare in a single-user app.",
+      "suggested_fix": "Either close the edit when #saved-new is opened, or restore the edit (re-open on the rebuilt row with the draft) after renderSaved() when the edited id still exists. Or accept it and leave as is.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "functionality",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 156,
+      "rule": "edit-open-across-route-change",
+      "title": "An open edit survives a tab change and collapsing its row",
+      "evidence": "showRoute() (src/main.ts:156-169) clears statuses and repaints goals but never calls closeEdit(). Measured in Playwright at 375x568 against `vite preview`: open Edit on the first food, tap that row's summary -> details.open false while #edit-form.hidden stays false; tap the summary again -> .row-menu hidden=true and the edit form is visible again with the old draft. Harmless (Save/Cancel still work) but it differs from the rest of the app, where leaving a page drops its transient state (clearStatuses, renderGoals).",
+      "suggested_fix": "Call closeEdit() from showRoute() when `editing` is set, and optionally on the row's `toggle` event when it closes.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "AGENTS.md",
+      "line": 407,
+      "rule": "agents-md-extra-bullet",
+      "title": "Two Learned bullets appended where the spec asked for one",
+      "evidence": "git diff 12f8b66..33d2252 -- AGENTS.md adds bullets at lines 389 and 407. The spec (.agent-pipeline/task-foods.md) says \"AGENTS.md gets one appended Learned bullet\". The second bullet is accurate and useful (form/flex beats [hidden], summary as focus target, checkVisibility), and no existing bullet was edited (0 removed lines), so this is taste.",
+      "suggested_fix": "Leave it, or fold the second bullet into the first.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "README.md",
+      "line": 12,
+      "rule": "readme-unwrapped-line",
+      "title": "README paragraph line runs past the file's ~100-column wrap",
+      "evidence": "README.md:12 `and entries already in a day's log keep the numbers they were made with. **Goals** holds four linked values: calories, protein, carbs and fat.` is ~150 chars; the rest of the file wraps near 100. Line 23 (`#meals` hash list) likewise.",
+      "suggested_fix": "Re-flow the two paragraphs.",
+      "on_changed_lines": true
+    }
+  ]
+}

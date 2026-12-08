@@ -1,0 +1,98 @@
+{
+  "round": 1,
+  "decision": "FIX",
+  "next_round": 2,
+  "blocking": [
+    {
+      "category": "qa",
+      "severity": "P1",
+      "file": "src/main.ts",
+      "line": 307,
+      "rule": "focus-after-delete-wrong-row-when-filtered",
+      "title": "With a search active, Delete moves focus past the next visible row (Foods and Meals)",
+      "evidence": "Playwright, .agent-pipeline/qa/foods-1-acceptance.cjs check AC2.9 (log: .agent-pipeline/qa/foods-1-acceptance.log). Foods Oats, Eggs, Beer, Chicken\u2026; search 'e' hides Oats; delete Eggs. Expected focus on Beer's summary (the next visible row), got: FAIL AC2.9 \u2026 {\"shown\":[\"Eggs\",\"Beer\",\"Chicken br\"],\"focus\":{\"tag\":\"SUMMARY\",\"row\":\"Chicken breast with a rather long descriptive name for wrapping\"}}. Cause: src/main.ts:285 `const row = state.saved.findIndex(...)` is an index into the FULL list, but focusAfterDelete (src/main.ts:307-311) indexes it into `:scope > li:not([hidden]) > details > summary`, the VISIBLE-only list. Every hidden row before the deleted one shifts focus one row too far. Same pattern for meals at src/main.ts:643/648. The task AC says Delete 'moves focus to the next visible row's control \u2026 skipping hidden rows'. The bug was already in the Foods path at 12f8b66 (main.ts:232/264-265). This change generalised it to Meals and rewrote the function, so it is on changed lines.",
+      "suggested_fix": "Compute the index among visible rows before re-rendering, e.g. in each delete handler: `const row = [...list.querySelectorAll(':scope > li:not([hidden])')].indexOf(li)`, then pass that to focusAfterDelete. Add a markup/unit pin for it, or keep the Playwright check AC2.9 as the regression test.",
+      "on_changed_lines": true
+    }
+  ],
+  "backlog": [
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": ".github/workflows/deploy.yml",
+      "line": 31,
+      "rule": "mutable-action-tag",
+      "title": "CI actions are referenced by mutable major-version tags rather than commit SHAs (pre-existing, not touched by this diff)",
+      "evidence": "`grep -n 'uses:' .github/workflows/*.yml` shows actions/checkout@v4 and actions/setup-node@v4 (agent-pipeline.yml:37,40; ci.yml:18,21; deploy.yml:24,25) and aws-actions/configure-aws-credentials@v4 (deploy.yml:31). `git diff --name-only 12f8b66..33d2252` lists no .github/ file. Same slug and severity as earlier rounds (security-r20261207-125204-1.json).",
+      "suggested_fix": "Follow-up only: pin third-party actions to full commit SHAs with the version in a trailing comment, deploy.yml:31 first since that job assumes an AWS role.",
+      "on_changed_lines": false
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "AGENTS.md",
+      "line": 407,
+      "rule": "agents-md-extra-bullet",
+      "title": "Two Learned bullets appended where the spec asked for one",
+      "evidence": "git diff 12f8b66..33d2252 -- AGENTS.md adds bullets at lines 389 and 407. The spec (.agent-pipeline/task-foods.md) says \"AGENTS.md gets one appended Learned bullet\". The second bullet is accurate and useful (form/flex beats [hidden], summary as focus target, checkVisibility), and no existing bullet was edited (0 removed lines), so this is taste.",
+      "suggested_fix": "Leave it, or fold the second bullet into the first.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "maintainability",
+      "severity": "P3",
+      "file": "README.md",
+      "line": 12,
+      "rule": "readme-unwrapped-line",
+      "title": "README paragraph line runs past the file's ~100-column wrap",
+      "evidence": "README.md:12 `and entries already in a day's log keep the numbers they were made with. **Goals** holds four linked values: calories, protein, carbs and fat.` is ~150 chars; the rest of the file wraps near 100. Line 23 (`#meals` hash list) likewise.",
+      "suggested_fix": "Re-flow the two paragraphs.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "security",
+      "severity": "P3",
+      "file": "index.html",
+      "rule": "no-content-security-policy",
+      "title": "No Content-Security-Policy is declared; defence in depth only, and this diff does not make it worse (pre-existing)",
+      "evidence": "`grep -c 'Content-Security-Policy' index.html` returns 0. This diff adds no injection sink and no external origin: `grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|document\\.write|\\beval\\s*\\(|new Function|https?://' src/main.ts src/macros.ts index.html` returns nothing. Tracked under this slug at P3 in prior rounds.",
+      "suggested_fix": "Follow-up only: if a hosting layer is added, send a same-origin CSP response header (default-src 'self'; object-src 'none'; base-uri 'none').",
+      "on_changed_lines": false
+    },
+    {
+      "category": "functionality",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 156,
+      "rule": "edit-open-across-route-change",
+      "title": "An open edit survives a tab change and collapsing its row",
+      "evidence": "showRoute() (src/main.ts:156-169) clears statuses and repaints goals but never calls closeEdit(). Measured in Playwright at 375x568 against `vite preview`: open Edit on the first food, tap that row's summary -> details.open false while #edit-form.hidden stays false; tap the summary again -> .row-menu hidden=true and the edit form is visible again with the old draft. Harmless (Save/Cancel still work) but it differs from the rest of the app, where leaving a page drops its transient state (clearStatuses, renderGoals).",
+      "suggested_fix": "Call closeEdit() from showRoute() when `editing` is set, and optionally on the row's `toggle` event when it closes.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 349,
+      "rule": "edit-survives-row-collapse",
+      "title": "Collapsing a row by tapping its summary mid-edit hides the form but leaves the edit open",
+      "evidence": "Playwright INFO.1 in .agent-pipeline/qa/foods-1-acceptance.log: after Edit then a summary tap, {\"collapsed\":{\"editingVisible\":false},\"reopened\":{\"formVisible\":true,\"menuVisible\":false}}. Nothing is lost and reopening restores the form, so this is taste: a collapse could act as Cancel.",
+      "suggested_fix": "Optional: listen for `toggle` on the editing <details> and call the Cancel path when it closes.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "functionality",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 515,
+      "rule": "edit-draft-dropped-by-rerender",
+      "title": "Saving a new food while an edit is open silently discards the typed edit",
+      "evidence": "src/main.ts:513-515 `function renderSaved(): void { if (editing) closeEdit(); ...` and the new-food submit handler calls renderSaved() (src/main.ts:603). closeEdit() runs editForm.reset() and collapses the row, so with Eggs in edit mode and the New food form saved, the half-typed Eggs values vanish with no message. Both forms are on the Foods page, so the sequence is reachable, but it needs two forms open at once, which is rare in a single-user app.",
+      "suggested_fix": "Either close the edit when #saved-new is opened, or restore the edit (re-open on the rebuilt row with the draft) after renderSaved() when the edited id still exists. Or accept it and leave as is.",
+      "on_changed_lines": true
+    }
+  ],
+  "escalation_reasons": [],
+  "notes": []
+}

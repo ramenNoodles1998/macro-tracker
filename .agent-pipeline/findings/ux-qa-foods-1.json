@@ -1,0 +1,28 @@
+{
+  "stage": "ux-qa",
+  "round": 1,
+  "findings": [
+    {
+      "category": "qa",
+      "severity": "P1",
+      "file": "src/main.ts",
+      "line": 307,
+      "rule": "focus-after-delete-wrong-row-when-filtered",
+      "title": "With a search active, Delete moves focus past the next visible row (Foods and Meals)",
+      "evidence": "Playwright, .agent-pipeline/qa/foods-1-acceptance.cjs check AC2.9 (log: .agent-pipeline/qa/foods-1-acceptance.log). Foods Oats, Eggs, Beer, Chicken…; search 'e' hides Oats; delete Eggs. Expected focus on Beer's summary (the next visible row), got: FAIL AC2.9 … {\"shown\":[\"Eggs\",\"Beer\",\"Chicken br\"],\"focus\":{\"tag\":\"SUMMARY\",\"row\":\"Chicken breast with a rather long descriptive name for wrapping\"}}. Cause: src/main.ts:285 `const row = state.saved.findIndex(...)` is an index into the FULL list, but focusAfterDelete (src/main.ts:307-311) indexes it into `:scope > li:not([hidden]) > details > summary`, the VISIBLE-only list. Every hidden row before the deleted one shifts focus one row too far. Same pattern for meals at src/main.ts:643/648. The task AC says Delete 'moves focus to the next visible row's control … skipping hidden rows'. The bug was already in the Foods path at 12f8b66 (main.ts:232/264-265). This change generalised it to Meals and rewrote the function, so it is on changed lines.",
+      "suggested_fix": "Compute the index among visible rows before re-rendering, e.g. in each delete handler: `const row = [...list.querySelectorAll(':scope > li:not([hidden])')].indexOf(li)`, then pass that to focusAfterDelete. Add a markup/unit pin for it, or keep the Playwright check AC2.9 as the regression test.",
+      "on_changed_lines": true
+    },
+    {
+      "category": "ux",
+      "severity": "P3",
+      "file": "src/main.ts",
+      "line": 349,
+      "rule": "edit-survives-row-collapse",
+      "title": "Collapsing a row by tapping its summary mid-edit hides the form but leaves the edit open",
+      "evidence": "Playwright INFO.1 in .agent-pipeline/qa/foods-1-acceptance.log: after Edit then a summary tap, {\"collapsed\":{\"editingVisible\":false},\"reopened\":{\"formVisible\":true,\"menuVisible\":false}}. Nothing is lost and reopening restores the form, so this is taste: a collapse could act as Cancel.",
+      "suggested_fix": "Optional: listen for `toggle` on the editing <details> and call the Cancel path when it closes.",
+      "on_changed_lines": true
+    }
+  ]
+}
