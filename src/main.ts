@@ -691,6 +691,7 @@ const mealTotal = el("meal-total");
 const mealError = el("meal-error");
 const foodSearch = el<HTMLInputElement>("food-search");
 const mealSearch = el<HTMLInputElement>("meal-search");
+const builderSearch = el<HTMLInputElement>("builder-search");
 
 /** Servings picked in the meal builder, by saved-food id. Cleared when a meal is saved. */
 const builderServings = new Map<string, number>();
@@ -799,8 +800,9 @@ function renderMealBuilder(): void {
 
 /**
  * Hides rows that do not match their page's search; says so when a list has nothing to
- * show. The food search filters only the saved list. The meal search filters the meal
- * list and the meal builder, whose empty note follows its own count.
+ * show. The food search filters only the saved list, the meal search only the meal list.
+ * The builder has its own search inside the new-meal form, and its empty note follows its
+ * own count.
  */
 function applySearch(): void {
   const filter = (list: HTMLUListElement, query: string): number => {
@@ -814,19 +816,26 @@ function applySearch(): void {
   };
   const foodQuery = foodSearch.value;
   const mealQuery = mealSearch.value;
+  const builderQuery = builderSearch.value;
   const foods = filter(savedList, foodQuery);
   savedEmpty.hidden = foods > 0;
   savedEmpty.textContent = foodQuery.trim() !== "" && state.saved.length > 0 ? "No foods match." : "Nothing saved yet.";
   const meals = filter(mealList, mealQuery);
-  const builderRows = filter(mealBuilder, mealQuery);
+  const builderRows = filter(mealBuilder, builderQuery);
   mealBuilderEmpty.hidden = builderRows > 0;
-  mealBuilderEmpty.textContent = builderEmptyText(state.saved.length, mealQuery);
+  mealBuilderEmpty.textContent = builderEmptyText(state.saved.length, builderQuery);
   mealsEmpty.hidden = meals > 0;
   mealsEmpty.textContent = mealQuery.trim() !== "" && state.meals.length > 0 ? "No meals match." : "No meals yet.";
 }
 
 foodSearch.addEventListener("input", applySearch);
 mealSearch.addEventListener("input", applySearch);
+builderSearch.addEventListener("input", applySearch);
+// The builder search sits inside the meal form, so Enter (the keyboard's Search key)
+// would otherwise submit the meal half-built.
+builderSearch.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") ev.preventDefault();
+});
 
 mealForm.addEventListener("submit", (ev) => {
   ev.preventDefault();
@@ -843,6 +852,7 @@ mealForm.addEventListener("submit", (ev) => {
   mealForm.reset();
   // Same as saving a food: a leftover search would hide the new meal.
   mealSearch.value = "";
+  builderSearch.value = "";
   renderMeals();
   renderMealBuilder();
   applySearch();
