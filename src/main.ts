@@ -670,6 +670,8 @@ savedForm.addEventListener("submit", (ev) => {
   state = { ...state, saved: [...state.saved, item] };
   saveState(state);
   savedForm.reset();
+  // A search left in the box would hide the food just saved, so the save looks lost.
+  foodSearch.value = "";
   renderSaved();
   foodsStatus.textContent = savedFoodText(item.name);
 });
@@ -839,6 +841,8 @@ mealForm.addEventListener("submit", (ev) => {
   saveState(state);
   builderServings.clear();
   mealForm.reset();
+  // Same as saving a food: a leftover search would hide the new meal.
+  mealSearch.value = "";
   renderMeals();
   renderMealBuilder();
   applySearch();

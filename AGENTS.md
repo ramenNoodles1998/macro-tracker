@@ -472,3 +472,9 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   `viewDay` to today, so adding from a food while a past day was last shown still lands on today.
   Measured after the merge: `npm test` 540 tests in 9 files, build clean, `npm run check:sw` 19/19;
   in Playwright at 375×568 all five tabs are 75×44 px.
+
+- 2026-12-09 — Saving a food while the Foods search box held text made the new food look lost:
+  `applySearch()` re-ran the old query, so with "oatmeal" typed, saving Milk and Protein powder left
+  only Oatmeal visible (reproduced in Playwright). iOS keeps search text between visits, which makes
+  this easy to hit. The save handlers for foods and meals now clear their page's search before
+  re-rendering. Rule: any create action must leave the created row visible.
