@@ -421,11 +421,11 @@ summary:focus-visible {
 }
 
 #saved-new {
-  margin-top: 1rem;
+  margin-bottom: 0.25rem;
 }
 
 #meal-new {
-  margin-top: 1rem;
+  margin-bottom: 0.25rem;
 }
 
 #saved-new summary,

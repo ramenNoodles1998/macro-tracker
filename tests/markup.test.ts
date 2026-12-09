@@ -57,6 +57,7 @@ const REQUIRED_IDS = [
   "meals-status",
   "meal-search",
   "meal-new",
+  "builder-search",
   "edit-form",
   "edit-note",
   "edit-error",
@@ -584,7 +585,7 @@ describe("Foods and Meals are separate pages", () => {
   });
 
   it("keeps meals on Meals and foods on Foods", () => {
-    for (const id of ["meal-list", "meal-new", "meal-search", "meal-builder", "meals-status", "meals-empty"]) {
+    for (const id of ["meal-list", "meal-new", "meal-search", "builder-search", "meal-builder", "meals-status", "meals-empty"]) {
       expect(section("meals")).toContain(`id="${id}"`);
       expect(section("foods")).not.toContain(`id="${id}"`);
     }
@@ -622,9 +623,35 @@ describe("Foods and Meals are separate pages", () => {
     const search = body("applySearch");
     expect(search).toContain("filter(savedList, foodQuery)");
     expect(search).toContain("filter(mealList, mealQuery)");
-    expect(search).toContain("filter(mealBuilder, mealQuery)");
-    expect(search).toContain("builderEmptyText(state.saved.length, mealQuery)");
+    expect(search).toContain("filter(mealBuilder, builderQuery)");
+    expect(search).toContain("builderEmptyText(state.saved.length, builderQuery)");
+    expect(search).not.toContain("filter(mealBuilder, mealQuery)");
     expect(mainSrc).toContain('mealSearch.addEventListener("input", applySearch)');
+    expect(mainSrc).toContain('builderSearch.addEventListener("input", applySearch)');
+  });
+
+  it("puts each create form first, above the status, search and list", () => {
+    // Anything that changes length above a form pushes it around while the user types.
+    const order = (route: string, ids: string[]): number[] => ids.map((id) => section(route).indexOf(`id="${id}"`));
+    for (const [route, ids] of [
+      ["foods", ["saved-heading", "saved-new", "foods-status", "food-search", "saved-list", "saved-empty"]],
+      ["meals", ["meals-heading", "meal-new", "meals-status", "meal-search", "meal-list", "meals-empty"]],
+    ] as const) {
+      const at = order(route, [...ids]);
+      expect(at.every((i) => i > -1)).toBe(true);
+      expect([...at].sort((a, b) => a - b)).toEqual(at);
+    }
+  });
+
+  it("gives the meal builder its own search inside the form, above the builder", () => {
+    const form = html.slice(html.indexOf('<form id="meal-form"'), html.indexOf("</form>", html.indexOf('<form id="meal-form"')));
+    expect(form.indexOf('id="builder-search"')).toBeGreaterThan(-1);
+    expect(form.indexOf('id="builder-search"')).toBeLessThan(form.indexOf('id="meal-builder"'));
+    expect(form).not.toContain('id="meal-search"');
+    // Enter in that box must not submit a half-built meal.
+    const at = mainSrc.indexOf('builderSearch.addEventListener("keydown"');
+    expect(at).toBeGreaterThan(-1);
+    expect(mainSrc.slice(at, mainSrc.indexOf("});", at))).toContain("preventDefault()");
   });
 });
 

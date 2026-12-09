@@ -147,16 +147,9 @@
 
       <section id="page-foods" class="page" hidden aria-labelledby="saved-heading">
         <h1 class="page-title" id="saved-heading" tabindex="-1">Foods</h1>
-        <!-- Above the list, not below it: a long list scrolls, and a confirmation the
-             user has to scroll to find is no confirmation. -->
-        <p class="status" id="foods-status" aria-live="polite"></p>
-        <!-- Filters the saved-food list on this page only; Meals has its own search. -->
-        <input id="food-search" class="search" type="search" placeholder="Search foods"
-               aria-label="Search foods" autocomplete="off" enterkeyhint="search" />
-
-        <ul id="saved-list" class="saved" aria-labelledby="saved-heading"></ul>
-        <p class="note" id="saved-empty">Nothing saved yet.</p>
-        <!-- Collapsed by default so the list, not the form, owns the first screen. -->
+        <!-- The create form sits first, above anything that changes length. Saving a food
+             adds a row and clears the search, and if those sat above the form they would
+             push it down the screen while the keyboard is up. Collapsed by default. -->
         <details id="saved-new">
           <summary>New food</summary>
           <form id="saved-form" novalidate>
@@ -171,6 +164,15 @@
             <p class="error" id="saved-error" role="alert"></p>
           </form>
         </details>
+        <!-- Above the list, not below it: a long list scrolls, and a confirmation the
+             user has to scroll to find is no confirmation. -->
+        <p class="status" id="foods-status" aria-live="polite"></p>
+        <!-- Filters the saved-food list on this page only; Meals has its own search. -->
+        <input id="food-search" class="search" type="search" placeholder="Search foods"
+               aria-label="Search foods" autocomplete="off" enterkeyhint="search" />
+
+        <ul id="saved-list" class="saved" aria-labelledby="saved-heading"></ul>
+        <p class="note" id="saved-empty">Nothing saved yet.</p>
 
         <!-- One edit form for the whole list. It ships hidden here and main.ts moves it into
              the row being edited, then back here when the edit ends. -->
@@ -193,18 +195,15 @@
 
       <section id="page-meals" class="page" hidden aria-labelledby="meals-heading">
         <h1 class="page-title" id="meals-heading" tabindex="-1">Meals</h1>
-        <!-- Above the list for the same reason as on Foods. -->
-        <p class="status" id="meals-status" aria-live="polite"></p>
-        <!-- Filters the meal list and the meal builder on this page. -->
-        <input id="meal-search" class="search" type="search" placeholder="Search meals"
-               aria-label="Search meals" autocomplete="off" enterkeyhint="search" />
-
-        <ul id="meal-list" class="saved" aria-labelledby="meals-heading"></ul>
-        <p class="note" id="meals-empty">No meals yet.</p>
+        <!-- First on the page for the same reason as on Foods. The builder has its own
+             search inside the form, so nothing typed outside the form reshapes it. -->
         <details id="meal-new">
           <summary>New meal</summary>
           <form id="meal-form" novalidate>
             <label>Meal name <input name="meal-name" autocomplete="off" /></label>
+            <input id="builder-search" class="search" type="search" placeholder="Find a food"
+                   aria-label="Find a food for this meal" aria-controls="meal-builder"
+                   autocomplete="off" enterkeyhint="search" />
             <ul id="meal-builder" class="builder" aria-label="Foods in this meal"></ul>
             <p class="note" id="meal-builder-empty">Save a few foods first, then group them here.</p>
             <p class="meta" id="meal-total"></p>
@@ -212,6 +211,14 @@
             <p class="error" id="meal-error" role="alert"></p>
           </form>
         </details>
+        <!-- Above the list for the same reason as on Foods. -->
+        <p class="status" id="meals-status" aria-live="polite"></p>
+        <!-- Filters the meal list on this page. -->
+        <input id="meal-search" class="search" type="search" placeholder="Search meals"
+               aria-label="Search meals" autocomplete="off" enterkeyhint="search" />
+
+        <ul id="meal-list" class="saved" aria-labelledby="meals-heading"></ul>
+        <p class="note" id="meals-empty">No meals yet.</p>
       </section>
 
       <section id="page-goals" class="page" hidden aria-labelledby="goals-heading">

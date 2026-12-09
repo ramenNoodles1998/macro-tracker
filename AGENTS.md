@@ -478,3 +478,13 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   only Oatmeal visible (reproduced in Playwright). iOS keeps search text between visits, which makes
   this easy to hit. The save handlers for foods and meals now clear their page's search before
   re-rendering. Rule: any create action must leave the created row visible.
+
+- 2026-12-09 — **Create forms come first on Foods and Meals.** Page order is heading, the
+  `New food` / `New meal` disclosure, status, search, list (pinned in `tests/markup.test.ts`).
+  With the form below the list, every save added a row and cleared the search above the form,
+  which pushed the form around while the user was typing. Measured in Playwright at 375×568: the
+  form's top stays at y=119 across three food saves and one meal save. The meal builder now has its
+  own `#builder-search` inside `#meal-form`; `#meal-search` filters only `#meal-list`, so nothing
+  typed outside the form reshapes the builder. A search box inside a form submits it on Enter, so
+  `#builder-search` swallows Enter in a `keydown` handler. Rule: keep anything that changes length
+  below the form the user is typing in.
