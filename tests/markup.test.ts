@@ -346,16 +346,16 @@ describe("per-page confirmations", () => {
 
   it("writes a confirmation from every successful action", () => {
     // The Foods page add button: the P1 this round exists to fix.
-    expect(mainSrc).toContain("foodsStatus.textContent = addedFoodText(");
-    expect(mainSrc).toContain("foodsStatus.textContent = savedFoodText(");
-    expect(mainSrc).toContain("foodsStatus.textContent = deletedFoodText(");
+    expect(mainSrc).toContain("toast(foodsStatus, addedFoodText(");
+    expect(mainSrc).toContain("toast(foodsStatus, savedFoodText(");
+    expect(mainSrc).toContain("toast(foodsStatus, deletedFoodText(");
     expect(mainSrc).toContain("addStatus.textContent = addedAmountsText(");
     expect(mainSrc).toContain("goalsStatus.textContent = goalsSavedText(");
     // Meal actions report on the Meals page; an edit reports on Foods.
-    expect(mainSrc).toContain("mealsStatus.textContent = addedMealText(");
-    expect(mainSrc).toContain("mealsStatus.textContent = savedMealText(");
-    expect(mainSrc).toContain("mealsStatus.textContent = deletedFoodText(");
-    expect(mainSrc).toContain("foodsStatus.textContent = editedFoodText(");
+    expect(mainSrc).toContain("toast(mealsStatus, addedMealText(");
+    expect(mainSrc).toContain("toast(mealsStatus, savedMealText(");
+    expect(mainSrc).toContain("toast(mealsStatus, deletedFoodText(");
+    expect(mainSrc).toContain("toast(foodsStatus, editedFoodText(");
   });
 
   it("clears last page's confirmation on a route change", () => {

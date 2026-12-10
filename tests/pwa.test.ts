@@ -312,6 +312,24 @@ describe("src/style.css: the Goals page inside an iPhone SE viewport", () => {
     expect(status).not.toContain("display: none");
     expect(status).not.toContain("visibility: hidden");
   });
+
+  it("floats the Foods and Meals confirmation above the tab bar so scrolling cannot hide it", () => {
+    const start = css.indexOf("\n#foods-status:not(:empty),\n#meals-status:not(:empty) {");
+    expect(start).toBeGreaterThan(-1);
+    const toast = css.slice(start, css.indexOf("}", start));
+    expect(toast).toContain("position: fixed");
+    expect(toast).toContain("bottom: calc(53px + env(safe-area-inset-bottom, 0px)");
+    // It must never swallow a tap meant for the row underneath it.
+    expect(toast).toContain("pointer-events: none");
+    expect(toast).not.toContain("display: none");
+  });
+
+  it("routes every Foods and Meals confirmation through the self-clearing toast", () => {
+    expect(mainSrc).toMatch(/const TOAST_MS = \d+;/);
+    expect(mainSrc).not.toMatch(/(foods|meals)Status\.textContent = (?!"")/);
+    expect(mainSrc.match(/toast\(foodsStatus, /g)?.length).toBe(4);
+    expect(mainSrc.match(/toast\(mealsStatus, /g)?.length).toBe(3);
+  });
 });
 
 describe("src/style.css: the connection notice", () => {
