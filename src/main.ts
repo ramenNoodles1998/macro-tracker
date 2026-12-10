@@ -129,6 +129,23 @@ const foodsStatus = el("foods-status");
 const mealsStatus = el("meals-status");
 const goalsStatus = el("goals-status");
 
+/*
+ * On Foods and Meals the status line is drawn as a toast pinned above the tab bar
+ * (style.css), because the lists scroll and a line at the top of the page is off screen
+ * by the time a row near the bottom is tapped. It stays the page's one polite region;
+ * the text is simply cleared again after TOAST_MS so the toast gets out of the way.
+ */
+const TOAST_MS = 3000;
+const toastTimers = new Map<HTMLElement, number>();
+
+/** `ms` of Infinity keeps the text up until the next toast or a route change replaces it. */
+function toast(node: HTMLElement, text: string, ms = TOAST_MS): void {
+  window.clearTimeout(toastTimers.get(node));
+  toastTimers.delete(node);
+  node.textContent = text;
+  if (Number.isFinite(ms)) toastTimers.set(node, window.setTimeout(() => { node.textContent = ""; }, ms));
+}
+
 function clearStatuses(): void {
   for (const node of [addStatus, foodsStatus, mealsStatus, goalsStatus, todayStatus]) node.textContent = "";
 }
@@ -305,7 +322,7 @@ function savedRow(item: SavedItem): HTMLLIElement {
       alcohol: item.alcohol,
     };
     commitAdd(entry);
-    foodsStatus.textContent = addedFoodText(item, dayTotalsFor(state, today));
+    toast(foodsStatus, addedFoodText(item, dayTotalsFor(state, today)));
   });
 
   const { li, details, menu } = compactRow(item.name, savedSummary(item), calories(item), add);
@@ -320,7 +337,7 @@ function savedRow(item: SavedItem): HTMLLIElement {
     state = { ...state, saved: state.saved.filter((s) => s.id !== item.id) };
     saveState(state);
     renderSaved();
-    foodsStatus.textContent = deletedFoodText(item.name);
+    toast(foodsStatus, deletedFoodText(item.name));
     focusAfterDelete(savedList, row, savedHeading);
   });
 
@@ -442,7 +459,7 @@ editForm.addEventListener("submit", (ev) => {
   closeEdit();
   renderSaved();
   const edited = next.find((s) => s.id === id);
-  foodsStatus.textContent = editedFoodText(edited?.name ?? "");
+  toast(foodsStatus, editedFoodText(edited?.name ?? ""));
   focusRow(savedList, id, savedHeading);
 });
 
@@ -682,7 +699,7 @@ savedForm.addEventListener("submit", (ev) => {
   // A search left in the box would hide the food just saved, so the save looks lost.
   foodSearch.value = "";
   renderSaved();
-  foodsStatus.textContent = savedFoodText(item.name);
+  toast(foodsStatus, savedFoodText(item.name));
 });
 
 /* ---------------------------------------------------------------------------
@@ -693,6 +710,13 @@ savedForm.addEventListener("submit", (ev) => {
 
 const scanPick = el("scan-pick");
 const scanInput = el<HTMLInputElement>("scan-input");
+
+/*
+ * The scan result is a two or three line instruction, sometimes with a misread warning,
+ * so it stays up longer than a one-line confirmation; "Reading…" stays up for the whole
+ * read, which can take several seconds per angle on a phone.
+ */
+const SCAN_TOAST_MS = 10_000;
 
 function fillFromLabel(reading: LabelReading): void {
   let firstEmpty: HTMLInputElement | null = null;
@@ -714,7 +738,7 @@ async function scanLabel(photo: File): Promise<void> {
   scanInput.disabled = true;
   scanPick.classList.add("busy");
   savedError.textContent = "";
-  foodsStatus.textContent = SCAN_LOADING_TEXT;
+  toast(foodsStatus, SCAN_LOADING_TEXT, Infinity);
   try {
     const { photoTexts } = await import("./scan");
     let best: LabelReading | null = null;
@@ -724,14 +748,14 @@ async function scanLabel(photo: File): Promise<void> {
       const reading = readNutritionLabel(text);
       if (best === null || labelScore(reading) > labelScore(best)) best = reading;
       if (labelComplete(best)) break;
-      if (++tries === 1) foodsStatus.textContent = SCAN_RETRY_TEXT;
+      if (++tries === 1) toast(foodsStatus, SCAN_RETRY_TEXT, Infinity);
     }
     if (best === null) throw new Error("no reading");
     if (labelFound(best) > 0) fillFromLabel(best);
-    foodsStatus.textContent = labelReadText(best);
+    toast(foodsStatus, labelReadText(best), SCAN_TOAST_MS);
   } catch (err) {
     console.error("label scan failed", err);
-    foodsStatus.textContent = SCAN_FAILED_TEXT;
+    toast(foodsStatus, SCAN_FAILED_TEXT, SCAN_TOAST_MS);
   } finally {
     scanInput.disabled = false;
     scanPick.classList.remove("busy");
@@ -769,7 +793,7 @@ function mealRow(meal: Meal): HTMLLIElement {
   const add = actionButton("add", "Add", `Add meal ${meal.name} to today`);
   add.addEventListener("click", () => {
     commitAdd({ id: crypto.randomUUID(), time: localISOTime(), label: meal.name, ...mealTotals(meal) });
-    mealsStatus.textContent = addedMealText(meal, dayTotalsFor(state, today));
+    toast(mealsStatus, addedMealText(meal, dayTotalsFor(state, today)));
   });
 
   const totals = mealTotals(meal);
@@ -786,7 +810,7 @@ function mealRow(meal: Meal): HTMLLIElement {
     state = { ...state, meals: state.meals.filter((m) => m.id !== meal.id) };
     saveState(state);
     renderMeals();
-    mealsStatus.textContent = deletedFoodText(meal.name);
+    toast(mealsStatus, deletedFoodText(meal.name));
     focusAfterDelete(mealList, row, mealsHeading);
   });
 
@@ -925,7 +949,7 @@ mealForm.addEventListener("submit", (ev) => {
   renderMeals();
   renderMealBuilder();
   applySearch();
-  mealsStatus.textContent = savedMealText(meal);
+  toast(mealsStatus, savedMealText(meal));
 });
 
 /* ---------------------------------------------------------------------------

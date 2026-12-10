@@ -362,6 +362,28 @@ summary:focus-visible {
   min-height: 0;
 }
 
+/* Foods and Meals: the confirmation floats above the tab bar while it has text, so it is
+   seen wherever the list is scrolled. Taps pass through it to the row underneath.
+   The tab bar is 4 + 44 + 4 + 1 = 53px plus the home-indicator inset. */
+#foods-status:not(:empty),
+#meals-status:not(:empty) {
+  position: fixed;
+  left: max(1rem, env(safe-area-inset-left, 0px));
+  right: max(1rem, env(safe-area-inset-right, 0px));
+  bottom: calc(53px + env(safe-area-inset-bottom, 0px) + 0.5rem);
+  z-index: 10;
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.9rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
 .adjust-row {
   margin-bottom: 0.6rem;
 }

@@ -170,8 +170,8 @@
             <p class="error" id="saved-error" role="alert"></p>
           </form>
         </details>
-        <!-- Above the list, not below it: a long list scrolls, and a confirmation the
-             user has to scroll to find is no confirmation. -->
+        <!-- While it has text, style.css pins this line above the tab bar as a toast, so
+             a confirmation is seen however far the list is scrolled. -->
         <p class="status" id="foods-status" aria-live="polite"></p>
         <!-- Filters the saved-food list on this page only; Meals has its own search. -->
         <input id="food-search" class="search" type="search" placeholder="Search foods"
@@ -217,7 +217,7 @@
             <p class="error" id="meal-error" role="alert"></p>
           </form>
         </details>
-        <!-- Above the list for the same reason as on Foods. -->
+        <!-- Shown as a toast above the tab bar, like the one on Foods. -->
         <p class="status" id="meals-status" aria-live="polite"></p>
         <!-- Filters the meal list on this page. -->
         <input id="meal-search" class="search" type="search" placeholder="Search meals"
