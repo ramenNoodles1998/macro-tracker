@@ -488,3 +488,13 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   typed outside the form reshapes the builder. A search box inside a form submits it on Enter, so
   `#builder-search` swallows Enter in a `keydown` handler. Rule: keep anything that changes length
   below the form the user is typing in.
+
+- 2026-12-09 — **Foods and Meals confirmations are toasts.** `#foods-status` and `#meals-status`
+  stay the page's one polite region (same element, same `class="status"`, so the markup counts
+  are unchanged), but `#foods-status:not(:empty), #meals-status:not(:empty)` in style.css pins them
+  `position: fixed` above the tab bar (`bottom: 53px + safe-area + 0.5rem`) with
+  `pointer-events: none`, and `toast(node, text)` in main.ts clears the text after `TOAST_MS`
+  (3000). Before this, a tap on Add near the bottom of a long list confirmed into a line scrolled
+  off the top. Measured in Playwright at 375×568, scrolled 635px: the toast spans y=444–507, above
+  the tab bar. Write any new Foods/Meals confirmation with `toast(...)`; `tests/pwa.test.ts` fails
+  on a direct `textContent` write.
