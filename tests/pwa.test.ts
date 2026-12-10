@@ -209,6 +209,25 @@ describe("src/main.ts service worker registration", () => {
   });
 });
 
+describe("src/style.css: Today day controls", () => {
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at));
+  };
+
+  it("leaves 8px between the day controls", () => {
+    expect(rule(".day-nav")).toContain("gap: 0.5rem");
+  });
+
+  it("clips the invisible date input to its 44px face so it cannot cover the next-day button", () => {
+    expect(rule(".day-pick")).toContain("overflow: hidden");
+    const input = rule(".day-pick input");
+    expect(input).toContain("min-width: 0");
+    expect(input).toContain("appearance: none");
+  });
+});
+
 describe("src/style.css: bottom tab bar", () => {
   const rule = (selector: string): string => {
     const at = css.indexOf(`\n${selector} {`);

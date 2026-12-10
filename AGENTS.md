@@ -525,3 +525,14 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   per angle in `[0, 8, -8, 15, -15]` and main.ts stops at the first `labelComplete` reading. A
   real curved, glare-covered packet photo still gives only 1 of 3 macros; the status line says
   which to type. Each read is ~0.6–1 s in desktop chromium; **not yet measured on an iPhone**.
+- 2026-12-11 — **The invisible-input-over-a-button-face pattern must clip.** The owner reported the
+  Today › (next day) button could not be tapped on iPhone. iOS Safari gives `<input type="date">` an
+  intrinsic width from its formatted value and ignores `width: 100%`, so the transparent
+  `#day-picker` spilled out of `.day-pick` over `#day-next` and took its taps. Reproduced in
+  Playwright chromium by forcing `min-width: 120px` on the input (input spanned x 265–385, `›` at
+  315–359, `elementFromPoint` at the `›` centre returned `day-picker`). Fixed with
+  `overflow: hidden` on `.day-pick` (clips the hit area too) plus `min-width: 0` and
+  `appearance: none` on the input, and `.day-nav` gap 0.35rem → 0.5rem. Pinned in
+  `tests/pwa.test.ts`. `.scan-pick` is a full-width row with nothing beside it, so it was left
+  alone. Pre-existing and unchanged: a past day in an earlier year ("Wed 3 Dec 2025") wraps the
+  heading to two lines at 375px both before (194px title) and after (187px) this change.
