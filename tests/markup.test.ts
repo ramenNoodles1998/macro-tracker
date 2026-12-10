@@ -68,6 +68,8 @@ const REQUIRED_IDS = [
   "day-prev",
   "day-next",
   "day-picker",
+  "scan-pick",
+  "scan-input",
 ];
 
 describe("index.html element contract", () => {

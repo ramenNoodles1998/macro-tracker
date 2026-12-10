@@ -23,6 +23,15 @@ import {
   deletedFoodText,
   editedFoodText,
   parseFoodDraft,
+  readNutritionLabel,
+  labelReadText,
+  SCAN_FAILED_TEXT,
+  SCAN_LOADING_TEXT,
+  SCAN_RETRY_TEXT,
+  labelComplete,
+  labelFound,
+  labelScore,
+  type LabelReading,
   updateSavedItem,
   type FoodDraft,
   emptyDayData,
@@ -674,6 +683,66 @@ savedForm.addEventListener("submit", (ev) => {
   foodSearch.value = "";
   renderSaved();
   foodsStatus.textContent = savedFoodText(item.name);
+});
+
+/* ---------------------------------------------------------------------------
+ * Scan a nutrition label into the new-food form. The photo is read on the phone by
+ * src/scan.ts, which is only loaded on the first scan. The form is filled in, never
+ * saved: the user checks the numbers, names the food and saves it themselves.
+ * ------------------------------------------------------------------------ */
+
+const scanPick = el("scan-pick");
+const scanInput = el<HTMLInputElement>("scan-input");
+
+function fillFromLabel(reading: LabelReading): void {
+  let firstEmpty: HTMLInputElement | null = null;
+  for (const key of ["protein", "carbs", "fat"] as const) {
+    const input = savedForm.elements.namedItem(key);
+    if (!(input instanceof HTMLInputElement)) continue;
+    const grams = reading[key];
+    // A field the label did not give is cleared, so numbers from an earlier scan or
+    // typing cannot pass for this label's.
+    input.value = grams === null ? "" : formatGrams(grams);
+    if (grams === null) firstEmpty ??= input;
+  }
+  const name = savedForm.elements.namedItem("name");
+  const target = name instanceof HTMLInputElement && name.value.trim() === "" ? name : firstEmpty;
+  target?.focus();
+}
+
+async function scanLabel(photo: File): Promise<void> {
+  scanInput.disabled = true;
+  scanPick.classList.add("busy");
+  savedError.textContent = "";
+  foodsStatus.textContent = SCAN_LOADING_TEXT;
+  try {
+    const { photoTexts } = await import("./scan");
+    let best: LabelReading | null = null;
+    let tries = 0;
+    // One read per angle until a reading is complete; keep the best one seen.
+    for await (const text of photoTexts(photo)) {
+      const reading = readNutritionLabel(text);
+      if (best === null || labelScore(reading) > labelScore(best)) best = reading;
+      if (labelComplete(best)) break;
+      if (++tries === 1) foodsStatus.textContent = SCAN_RETRY_TEXT;
+    }
+    if (best === null) throw new Error("no reading");
+    if (labelFound(best) > 0) fillFromLabel(best);
+    foodsStatus.textContent = labelReadText(best);
+  } catch (err) {
+    console.error("label scan failed", err);
+    foodsStatus.textContent = SCAN_FAILED_TEXT;
+  } finally {
+    scanInput.disabled = false;
+    scanPick.classList.remove("busy");
+  }
+}
+
+scanInput.addEventListener("change", () => {
+  const photo = scanInput.files?.[0];
+  // Cleared straight away so picking the same photo again still fires "change".
+  scanInput.value = "";
+  if (photo) void scanLabel(photo);
 });
 
 /* ---------------------------------------------------------------------------

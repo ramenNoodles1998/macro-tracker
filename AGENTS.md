@@ -488,3 +488,31 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   typed outside the form reshapes the builder. A search box inside a form submits it on Enter, so
   `#builder-search` swallows Enter in a `keydown` handler. Rule: keep anything that changes length
   below the form the user is typing in.
+
+- 2026-12-10 — **Owner decision: label scanning by on-device OCR, and the dependency rule is
+  relaxed for it only.** The owner chose "option 2" (Tesseract.js in the browser) over a paste-
+  Live-Text box and over a cloud vision API, accepting a new runtime dependency. Shipped deps are
+  `tesseract.js@7.0.0` and `tesseract.js-core@7.0.0`, pinned exact; `tests/scan.test.ts` pins
+  that. This is not a precedent for other dependencies. No CDN at any point: `src/scan.ts` passes
+  `workerPath`/`corePath` from `?url` imports (hashed assets) and `langPath` = the base URL, where
+  `public/eng.traineddata.gz` lives (vendored `4.0.0_best_int` from `@tesseract.js-data/eng@1.0.0`,
+  sha256 `45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91`). The precache picks
+  all of it up with no plugin change (10 entries, ~7 MB). Verified in Playwright chromium: zero
+  off-origin requests, and a scan in a fresh page with the context offline works.
+- 2026-12-10 — Tesseract.js 7.0.0 traps, read from its source: passing a language as
+  `{ code, data }` is **broken** (`initialize` joins `l.data`, not `l.code`, into the language
+  string, so init fails with "Error opening data file ./31,139,…"); use a `langPath` directory,
+  which forces the unhashed name `eng.traineddata.gz`. A specific `corePath` ending in `.js` skips
+  SIMD detection, so only `tesseract-core-simd-lstm.wasm.js` (WASM embedded, so no `.wasm`
+  sibling whose name Vite would hash) is shipped. `cacheMethod: "none"` stops a second, unzipped
+  11 MB copy in IndexedDB; `workerBlobURL: false` keeps the worker a same-origin URL the service
+  worker controls. Gzip is detected by magic bytes, so it works whether or not the server sends
+  `Content-Encoding: gzip` (`vite preview` does; `aws s3 sync` does not).
+- 2026-12-10 — Measured OCR behaviour, which `readNutritionLabel` in `src/macros.ts` is built
+  around (fixtures in `tests/label.test.ts` are verbatim Tesseract output): `0g` reads as `Og`,
+  bold `g` reads as `9` (`(559)` for 55g, `Total Fat 289` for 28g), the `l` of a bold "Total"
+  reads as `)`, and "Calories" loses its `s`. Tilt: fine to ~6°, loses lines at 10°, nothing at
+  15° (FDA sample drawn onto a 3024×4032 photo at 3/6/10/15°), so `photoTexts` yields one read
+  per angle in `[0, 8, -8, 15, -15]` and main.ts stops at the first `labelComplete` reading. A
+  real curved, glare-covered packet photo still gives only 1 of 3 macros; the status line says
+  which to type. Each read is ~0.6–1 s in desktop chromium; **not yet measured on an iPhone**.

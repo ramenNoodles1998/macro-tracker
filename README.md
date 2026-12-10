@@ -30,6 +30,17 @@ button opens the phone's own date picker. A past day shows its bars and its log,
 your *current* goals (goals are not stored per day), and you can remove a wrong entry from it.
 Adding food always goes to today, and tapping the Today tab always comes back to today.
 
+**Scan nutrition label**, at the top of the New food form on Foods, fills in protein, carbs and
+fat from a photo of a Nutrition Facts label (take one or pick one from the library). The text is
+read on the phone by [Tesseract.js](https://github.com/naptha/tesseract.js) in a Web Worker; the
+photo is never uploaded, and scanning works offline. Nothing is saved until you check the numbers,
+type a name and tap Save food. When the label's calorie line was read too, the status line
+compares it with the calories the scanned grams make, so a misread digit shows up. A flat, square,
+well-lit photo reads best; a tilted one is retried at a few angles, and a curved or glare-covered
+label may only give some of the numbers. The reader adds about 7 MB to the offline cache
+(`public/eng.traineddata.gz` is the English `4.0.0_best_int` model from
+`@tesseract.js-data/eng@1.0.0`, sha256 `45b4cb34…fcff91`).
+
 The tabs run in order of use: Today and Foods get used at every meal, Add now and then for a
 one-off number, and Goals is set once and rarely touched.
 
