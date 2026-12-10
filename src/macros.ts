@@ -1130,3 +1130,216 @@ export function removedDayEntryText(label: string, key: string, today: string, d
   return key === today ? removedEntryText(label, day) : `Removed ${label}. ${dayTitle(key, today)} ${calories(day)} kcal.`;
 }
 
+
+/* ---------------------------------------------------------------------------
+ * Nutrition label reading. The photo is turned into text on the phone (src/scan.ts);
+ * everything below works on that text only, so it is pure and tested in node.
+ * ------------------------------------------------------------------------ */
+
+/** What could be read off a label. null means "not found", never "zero". */
+export interface LabelReading {
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+  /** The label's own calorie line, used to check the macros, never stored. */
+  calories: number | null;
+}
+
+/** One number pulled from a line, with the alternative if it may be a misread "g". */
+interface LabelNumber {
+  value: number;
+  /** The same number with a trailing 9 dropped: OCR often reads a bold "3g" as "39". */
+  alt: number | null;
+  hasUnit: boolean;
+}
+
+/*
+ * Where the per-serving table ends. Everything after it is the footnote, and the 2006
+ * style footnote repeats "Total Fat … 65g 80g" and "Total Carbohydrate 300g 375g", which
+ * would otherwise be read when the real line was missed.
+ */
+const LABEL_FOOTNOTE = /calorie diet|daily values? (?:are|is) based|tells you how much|^\s*\*/i;
+
+/** A gram amount, an optional "<", and whatever unit or % follows it. */
+const LABEL_NUMBER = /(<\s*)?(?<![\d.,])(\d+(?:[.,]\d{1,2})?)(?![\d,])\s*(mcg|µg|mg|g|%)?/gi;
+
+/** OCR reads a 0 in "0g" / "0mg" as the letter O, and a 1 in "1g" as l or I. */
+function normaliseLabelLine(line: string): string {
+  return line
+    .replace(/(^|[\s(|])[Oo](?=\s?m?c?g\b)/g, "$10")
+    .replace(/(^|[\s(|])[lI](?=\s?g\b)/g, "$11");
+}
+
+/** The first plain-gram number after `from`, skipping %DV, mg and mcg figures. */
+function firstGrams(text: string): LabelNumber | null {
+  for (const m of text.matchAll(LABEL_NUMBER)) {
+    const unit = (m[3] ?? "").toLowerCase();
+    if (unit !== "" && unit !== "g") continue;
+    const raw = (m[2] ?? "").replace(",", ".");
+    // "<1g" means some but under one gram; half is the honest middle.
+    const value = m[1] ? Number(raw) / 2 : Number(raw);
+    const hasUnit = unit === "g";
+    const alt = !hasUnit && !m[1] && /\d9$/.test(raw) ? Number(raw.slice(0, -1)) : null;
+    return { value, alt, hasUnit };
+  }
+  return null;
+}
+
+/** The text after the first match of `keyword` on the first line that has one. */
+function afterKeyword(lines: readonly string[], keyword: RegExp, skip?: RegExp): string | null {
+  for (const line of lines) {
+    if (skip?.test(line)) continue;
+    const m = keyword.exec(line);
+    if (m) return line.slice(m.index + m[0].length);
+  }
+  return null;
+}
+
+function labelNumber(lines: readonly string[], keyword: RegExp, skip?: RegExp): LabelNumber | null {
+  const rest = afterKeyword(lines, keyword, skip);
+  return rest === null ? null : firstGrams(rest);
+}
+
+function labelCalories(lines: readonly string[]): number | null {
+  for (const line of lines) {
+    const kcal = /(\d+)\s*kcal/i.exec(line);
+    if (kcal) return Number(kcal[1]);
+    // Dot leaders and OCR junk can sit between the word and the number ("CALORIES.....ccoe 100").
+    // "calor\w*" because the s is often misread ("Calorie, 230", "Calorjes 230").
+    const m = /\bcalor\w*\b(?!\s*from)[^\d]{0,30}?(\d{1,4})(?![\d,%])/i.exec(line);
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+/** Picks a reading or its alternative for each macro, whichever lands nearest `kcal`. */
+function bestFit(nums: readonly (LabelNumber | null)[], kcal: number): number[] {
+  const factors = [KCAL_PER_GRAM.protein, KCAL_PER_GRAM.carbs, KCAL_PER_GRAM.fat];
+  let best: number[] = nums.map((n) => n?.value ?? 0);
+  let bestGap = Infinity;
+  const choices = nums.map((n) => (n === null ? [0] : n.alt === null ? [n.value] : [n.value, n.alt]));
+  for (const p of choices[0] ?? [0])
+    for (const c of choices[1] ?? [0])
+      for (const f of choices[2] ?? [0]) {
+        const gap = Math.abs(p * (factors[0] ?? 0) + c * (factors[1] ?? 0) + f * (factors[2] ?? 0) - kcal);
+        if (gap < bestGap) {
+          bestGap = gap;
+          best = [p, c, f];
+        }
+      }
+  return best;
+}
+
+/**
+ * Reads protein, carbs, fat and calories out of OCR text from a Nutrition Facts label.
+ *
+ * The first matching line wins, because the per-serving column comes first on both
+ * dual-column US labels and in a top-to-bottom read. Lines from the footnote on are
+ * ignored. A unitless number ending in 9 may be a misread "g"; when the label's calorie
+ * line was read, each macro takes whichever of the two readings fits it best, and
+ * otherwise the alternative is used when the label's other numbers carry a "g" or the
+ * literal reading is 100 g or more.
+ * Never throws: text with nothing recognisable gives all nulls.
+ */
+export function readNutritionLabel(text: string): LabelReading {
+  const all = text.split(/\r?\n/).map(normaliseLabelLine);
+  const end = all.findIndex((line) => LABEL_FOOTNOTE.test(line));
+  const lines = end === -1 ? all : all.slice(0, end);
+  // The footnote table's "Less than 65g" rows, for labels whose footnote marker was lost.
+  const footRow = /less\s*than\s*\d{2,}/i;
+
+  // "Tota\S?" because OCR often turns the l of a bold "Total" into ")", "1" or "I".
+  const protein = labelNumber(lines, /\bprotein\b/i, footRow);
+  const carbs =
+    labelNumber(lines, /\btota\S?\s*carb\w*\.?/i, footRow) ??
+    labelNumber(lines, /\bcarb(?:ohydrates?|s)?\b\.?/i, /\bnet\s*carb|less\s*than\s*\d{2,}/i);
+  const fat =
+    labelNumber(lines, /\btota\S?\s*fat\b/i, footRow) ??
+    // EU and Canadian labels just say "Fat"; anchor it to the line start (after any
+    // leading %DV) so "Saturated Fat" and "Calories from Fat" never match.
+    labelNumber(lines, /^[\W\d%|]*fat\b/i, footRow);
+  const calories = labelCalories(lines);
+
+  const nums = [protein, carbs, fat];
+  let values: (number | null)[];
+  if (calories !== null && nums.some((n) => n?.alt != null)) {
+    const fit = bestFit(nums, calories);
+    values = nums.map((n, i) => (n === null ? null : (fit[i] ?? n.value)));
+  } else {
+    // With no calorie line to check against, drop the 9 when the label's other numbers
+    // carry a "g", or when the literal reading is 100 g or more: "Total Fat 289" is a
+    // misread 28g far more often than a real 289 g serving.
+    const unitsSeen = nums.some((n) => n?.hasUnit);
+    values = nums.map((n) =>
+      n === null ? null : n.alt !== null && (unitsSeen || n.value >= 100) ? n.alt : n.value,
+    );
+  }
+  const clean = (n: number | null): number | null =>
+    n === null || !Number.isFinite(n) || n < 0 || n > MAX_INPUT_GRAMS ? null : round1(n);
+  return {
+    protein: clean(values[0] ?? null),
+    carbs: clean(values[1] ?? null),
+    fat: clean(values[2] ?? null),
+    calories: calories !== null && calories <= MAX_GOAL_CALORIES ? calories : null,
+  };
+}
+
+/** How many of protein, carbs and fat a reading found; used to pick the best photo angle. */
+export function labelFound(r: LabelReading): number {
+  return [r.protein, r.carbs, r.fat].filter((n) => n !== null).length;
+}
+
+/**
+ * Whether a full reading agrees with the label's own calorie line. Labels round calories
+ * to 5 or 10 and grams to 0.5 or 1, and count fibre at less than 4 kcal/g, so the margin
+ * is generous; a misread digit ("8g" read as "87") lands far outside it.
+ */
+export function labelAgrees(r: LabelReading): boolean {
+  if (labelFound(r) < 3 || r.calories === null) return false;
+  const ours = calories({ protein: r.protein ?? 0, carbs: r.carbs ?? 0, fat: r.fat ?? 0, alcohol: 0 });
+  return Math.abs(ours - r.calories) <= Math.max(25, r.calories * 0.15);
+}
+
+/**
+ * Ranks readings of the same photo taken at different angles: more macros found is
+ * better, and a full reading that matches the calorie line beats one that does not.
+ */
+export function labelScore(r: LabelReading): number {
+  return labelFound(r) + (labelAgrees(r) ? 1 : 0);
+}
+
+/** A reading good enough to stop trying other angles. */
+export function labelComplete(r: LabelReading): boolean {
+  return labelFound(r) === 3 && (r.calories === null || labelAgrees(r));
+}
+
+/** Foods page, while the photo is being read. Text, never a spinner. */
+export const SCAN_LOADING_TEXT = "Reading the label…";
+
+/** Foods page, once the first read missed something and the photo is being turned. */
+export const SCAN_RETRY_TEXT = "Reading the label… turning the photo a little and trying again.";
+
+/** Foods page, when the reader itself failed to load or run. */
+export const SCAN_FAILED_TEXT =
+  "Could not read that photo. If you are offline, open the app once online first, then try again.";
+
+/** Foods page, after a label was read: what was filled in, what was not, and a cross-check. */
+export function labelReadText(r: LabelReading): string {
+  const names = { protein: "protein", carbs: "carbs", fat: "fat" } as const;
+  const keys = ["protein", "carbs", "fat"] as const;
+  const found = keys.filter((k) => r[k] !== null);
+  const missing = keys.filter((k) => r[k] === null);
+  if (found.length === 0) {
+    return "Could not find protein, carbs or fat in that photo. Try again closer, straight on and in good light, or type them in.";
+  }
+  const filled = found.map((k) => `${formatGrams(r[k] ?? 0)} g ${names[k]}`).join(", ");
+  let text = `Filled in ${filled}. Check them against the label, add a name, then save.`;
+  if (missing.length > 0) text += ` Could not read ${missing.map((k) => names[k]).join(" or ")}; type it in.`;
+  if (r.calories !== null && missing.length === 0) {
+    const ours = calories({ protein: r.protein ?? 0, carbs: r.carbs ?? 0, fat: r.fat ?? 0, alcohol: 0 });
+    text += labelAgrees(r)
+      ? ` Label says ${r.calories} kcal; these make ${ours}.`
+      : ` Label says ${r.calories} kcal but these make ${ours}, so a number is probably misread.`;
+  }
+  return text;
+}

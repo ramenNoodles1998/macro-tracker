@@ -327,7 +327,8 @@ describe("src/style.css: the Goals page inside an iPhone SE viewport", () => {
   it("routes every Foods and Meals confirmation through the self-clearing toast", () => {
     expect(mainSrc).toMatch(/const TOAST_MS = \d+;/);
     expect(mainSrc).not.toMatch(/(foods|meals)Status\.textContent = (?!"")/);
-    expect(mainSrc.match(/toast\(foodsStatus, /g)?.length).toBe(4);
+    // 4 confirmations plus the label scan's loading, retry, result and failure lines.
+    expect(mainSrc.match(/toast\(foodsStatus, /g)?.length).toBe(8);
     expect(mainSrc.match(/toast\(mealsStatus, /g)?.length).toBe(3);
   });
 });

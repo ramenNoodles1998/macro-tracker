@@ -153,6 +153,12 @@
         <details id="saved-new">
           <summary>New food</summary>
           <form id="saved-form" novalidate>
+            <!-- The file input is laid invisibly over a button face, like the day picker,
+                 so a tap opens iOS's own Take Photo / Photo Library sheet with no script.
+                 The photo never leaves the phone: src/scan.ts reads it in a Web Worker. -->
+            <label class="scan-pick" id="scan-pick">Scan nutrition label
+              <input type="file" id="scan-input" accept="image/*" />
+            </label>
             <label>Name <input name="name" autocomplete="off" required /></label>
             <div class="grid4">
               <label>Protein <input name="protein" inputmode="decimal" placeholder="0" autocomplete="off" /></label>

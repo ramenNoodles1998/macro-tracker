@@ -520,6 +520,46 @@ label {
   color: var(--muted);
 }
 
+/* "Scan nutrition label": a 44px button face with the file input laid invisibly over
+   it, so the tap lands on the input and iOS opens its own camera / library sheet. Same
+   construction as .day-pick. While a photo is being read the input is disabled and the
+   face is dimmed; the words in #foods-status say what is happening. */
+.scan-pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  border-radius: 0.5rem;
+  background: var(--button-bg);
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.scan-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.scan-pick:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.scan-pick.busy {
+  opacity: 0.6;
+}
+
 .grid4 {
   display: grid;
   gap: 0.5rem;
