@@ -3,13 +3,16 @@ import {
   SCAN_FAILED_TEXT,
   SCAN_LOADING_TEXT,
   SCAN_RETRY_TEXT,
+  KCAL_PER_GRAM_FIBER,
   labelAgrees,
+  labelCarbs,
   labelComplete,
   labelFound,
   labelScore,
   labelReadText,
   readNutritionLabel,
 } from "../src/macros";
+import mainSource from "../src/main.ts?raw";
 
 /*
  * The first four fixtures are real Tesseract.js 7.0.0 output (eng 4.0.0_best_int, LSTM)
@@ -31,26 +34,26 @@ const OLD_1991 =
 
 describe("readNutritionLabel on real OCR output", () => {
   it("reads the 2006 label and ignores its footnote table", () => {
-    expect(readNutritionLabel(FDA_2006)).toEqual({ protein: 3, carbs: 37, fat: 8, calories: 230 });
+    expect(readNutritionLabel(FDA_2006)).toEqual({ protein: 3, carbs: 37, fat: 8, fiber: 4, calories: 230 });
   });
 
   it("reads the 2014 label, where %DV comes before the nutrient", () => {
-    expect(readNutritionLabel(FDA_2014)).toEqual({ protein: 3, carbs: 37, fat: 8, calories: 230 });
+    expect(readNutritionLabel(FDA_2014)).toEqual({ protein: 3, carbs: 37, fat: 8, fiber: 4, calories: 230 });
   });
 
   it("reads the 2016 label", () => {
-    expect(readNutritionLabel(FDA_2016)).toEqual({ protein: 3, carbs: 37, fat: 8, calories: 230 });
+    expect(readNutritionLabel(FDA_2016)).toEqual({ protein: 3, carbs: 37, fat: 8, fiber: 4, calories: 230 });
   });
 
   it("reads a unitless 1991 label with dot leaders, and leaves the lost fat line null", () => {
-    expect(readNutritionLabel(OLD_1991)).toEqual({ protein: 2, carbs: 24, fat: null, calories: 100 });
+    expect(readNutritionLabel(OLD_1991)).toEqual({ protein: 2, carbs: 24, fat: null, fiber: null, calories: 100 });
   });
 });
 
 describe("readNutritionLabel line rules", () => {
   it("takes the per-serving column on a dual-column label", () => {
     const text = "Calories 140 280\nTotal Fat 2g 3% 4g 5%\nTotal Carbohydrate 26g 9% 52g 19%\nProtein 5g 10g";
-    expect(readNutritionLabel(text)).toEqual({ protein: 5, carbs: 26, fat: 2, calories: 140 });
+    expect(readNutritionLabel(text)).toEqual({ protein: 5, carbs: 26, fat: 2, fiber: null, calories: 140 });
   });
 
   it("never reads Saturated, Trans or 'Calories from' Fat as the fat total", () => {
@@ -60,7 +63,7 @@ describe("readNutritionLabel line rules", () => {
 
   it("reads a plain 'Fat' line, as on EU and Canadian labels", () => {
     const text = "Energy 1046 kJ / 250 kcal\nFat 8.5 g\nof which saturates 1 g\nCarbohydrate 37 g\nProtein 3,5 g";
-    expect(readNutritionLabel(text)).toEqual({ protein: 3.5, carbs: 37, fat: 8.5, calories: 250 });
+    expect(readNutritionLabel(text)).toEqual({ protein: 3.5, carbs: 37, fat: 8.5, fiber: null, calories: 250 });
   });
 
   it("prefers the total carbohydrate line over a net carbs line", () => {
@@ -108,7 +111,7 @@ describe("readNutritionLabel line rules", () => {
   });
 
   it("gives all nulls for text with nothing recognisable, and never throws", () => {
-    const none = { protein: null, carbs: null, fat: null, calories: null };
+    const none = { protein: null, carbs: null, fat: null, fiber: null, calories: null };
     expect(readNutritionLabel("")).toEqual(none);
     expect(readNutritionLabel("9 o% Ape al\ny. PS yo, eX ot\n| Eres Ap QO")).toEqual(none);
   });
@@ -144,29 +147,29 @@ describe("readNutritionLabel and a 'g' misread as 9", () => {
 
 describe("label status text", () => {
   it("lists what was filled and compares with the label's calories", () => {
-    expect(labelReadText({ protein: 3, carbs: 37, fat: 8, calories: 230 })).toBe(
+    expect(labelReadText({ protein: 3, carbs: 37, fat: 8, fiber: null, calories: 230 })).toBe(
       "Filled in 3 g protein, 37 g carbs, 8 g fat. Check them against the label, add a name, then save. Label says 230 kcal; these make 232.",
     );
   });
 
   it("says which numbers to type in by hand", () => {
-    const text = labelReadText({ protein: 2, carbs: 24, fat: null, calories: 100 });
+    const text = labelReadText({ protein: 2, carbs: 24, fat: null, fiber: null, calories: 100 });
     expect(text).toContain("Filled in 2 g protein, 24 g carbs.");
     expect(text).toContain("Could not read fat; type it in.");
     expect(text).not.toContain("kcal");
   });
 
   it("explains how to retake the photo when nothing was found", () => {
-    expect(labelReadText({ protein: null, carbs: null, fat: null, calories: 230 })).toMatch(/^Could not find protein, carbs or fat/);
+    expect(labelReadText({ protein: null, carbs: null, fat: null, fiber: null, calories: 230 })).toMatch(/^Could not find protein, carbs or fat/);
   });
 
   it("counts how many macros a reading found", () => {
-    expect(labelFound({ protein: 0, carbs: null, fat: 8, calories: 230 })).toBe(2);
-    expect(labelFound({ protein: null, carbs: null, fat: null, calories: 230 })).toBe(0);
+    expect(labelFound({ protein: 0, carbs: null, fat: 8, fiber: null, calories: 230 })).toBe(2);
+    expect(labelFound({ protein: null, carbs: null, fat: null, fiber: null, calories: 230 })).toBe(0);
   });
 
   it("checks a full reading against the calorie line", () => {
-    const good = { protein: 3, carbs: 37, fat: 8, calories: 230 };
+    const good = { protein: 3, carbs: 37, fat: 8, fiber: null, calories: 230 };
     // Real misread from the FDA label photographed at 10 degrees: "8g" came back as 87.
     const misread = { ...good, fat: 87 };
     expect(labelAgrees(good)).toBe(true);
@@ -176,7 +179,7 @@ describe("label status text", () => {
   });
 
   it("ranks readings so a calorie-consistent one wins, and stops only when complete", () => {
-    const good = { protein: 3, carbs: 37, fat: 8, calories: 230 };
+    const good = { protein: 3, carbs: 37, fat: 8, fiber: null, calories: 230 };
     const misread = { ...good, fat: 87 };
     const partial = { ...good, fat: null };
     expect(labelScore(good)).toBeGreaterThan(labelScore(misread));
@@ -191,5 +194,82 @@ describe("label status text", () => {
     expect(SCAN_LOADING_TEXT).toBe("Reading the label…");
     expect(SCAN_RETRY_TEXT.startsWith(SCAN_LOADING_TEXT.slice(0, -1))).toBe(true);
     expect(SCAN_FAILED_TEXT).toContain("offline");
+  });
+});
+
+describe("fibre on a scanned label", () => {
+  it("takes half the fibre off a US label's total carbohydrate", () => {
+    const r = readNutritionLabel(FDA_2006);
+    expect(r.fiber).toBe(4);
+    expect(labelCarbs(r)).toBe(35);
+    expect(labelCarbs(readNutritionLabel(FDA_2014))).toBe(35);
+    expect(labelCarbs(readNutritionLabel(FDA_2016))).toBe(35);
+    expect(KCAL_PER_GRAM_FIBER).toBe(2);
+  });
+
+  it("shows the working and the calories that will be saved", () => {
+    expect(labelReadText(readNutritionLabel(FDA_2006))).toBe(
+      "Filled in 3 g protein, 35 g carbs (37 g, less half of 4 g fiber), 8 g fat. Check them against the label, add a name, then save. Label says 230 kcal; these make 224, counting fiber at 2 kcal/g.",
+    );
+  });
+
+  it("still checks against the label's calories using its total carbs", () => {
+    // 6·4 + 45·4 + 2·9 = 222 with total carbs; 192 once 15 g fibre counts 2 kcal/g.
+    const r = readNutritionLabel("Calories 200\nTotal Fat 2g\nTotal Carbohydrate 45g\nDietary Fiber 15g\nProtein 6g");
+    expect(r).toEqual({ protein: 6, carbs: 45, fat: 2, fiber: 15, calories: 200 });
+    expect(labelAgrees(r)).toBe(true);
+    expect(labelCarbs(r)).toBe(37.5);
+    expect(labelReadText(r)).toContain("Label says 200 kcal; these make 192, counting fiber at 2 kcal/g.");
+  });
+
+  it("takes nothing off UK, EU or Australian labels, whose carbs already leave fibre out", () => {
+    const eu = readNutritionLabel("Energy 1046 kJ / 250 kcal\nFat 8.5 g\nCarbohydrate 37 g\nof which sugars 1 g\nFibre 4 g\nProtein 3.5 g");
+    const au = readNutritionLabel("Protein 3.5 g\nFat, total 8.5 g\nCarbohydrate 37 g\n- sugars 1 g\nDietary fibre 4 g");
+    const auTotal = readNutritionLabel("Fat, total 8.5 g\nCarbohydrate, total 37 g\nDietary fibre 4 g\nProtein 3.5 g");
+    for (const r of [eu, au, auTotal]) {
+      expect(r.fiber).toBeNull();
+      expect(labelCarbs(r)).toBe(37);
+      expect(labelReadText(r)).not.toContain("fiber");
+    }
+  });
+
+  it("takes half the fibre off a bilingual Canadian label, whose carbs include it", () => {
+    const r = readNutritionLabel("Fat / Lipides 8 g\nCarbohydrate / Glucides 37 g\nFibre / Fibres 4 g\nProtein / Protéines 3 g");
+    expect(r.fiber).toBe(4);
+    expect(labelCarbs(r)).toBe(35);
+  });
+
+  it("leaves carbs alone when the fibre line was not read or is zero", () => {
+    const noFiber = readNutritionLabel(FDA_2006.replace("Dietary Fiber 4g 16%\n", ""));
+    expect(noFiber.fiber).toBeNull();
+    expect(labelCarbs(noFiber)).toBe(37);
+    const zero = readNutritionLabel("Total Carbohydrate 12g\nDietary Fiber Og\nProtein 1g");
+    expect(zero.fiber).toBe(0);
+    expect(labelCarbs(zero)).toBe(12);
+    expect(labelReadText(zero)).toContain("12 g carbs.");
+    expect(labelReadText(zero)).not.toContain("fiber");
+  });
+
+  it("reads the dietary fibre total, not a soluble or insoluble sub-line", () => {
+    expect(readNutritionLabel("Total Carbohydrate 20g\nDietary Fiber 6g\nSoluble Fiber 2g").fiber).toBe(6);
+    expect(readNutritionLabel("Total Carbohydrate 20g\nSoluble Fiber 2g\nInsoluble Fiber 4g").fiber).toBeNull();
+  });
+
+  it("drops a 'g' misread as 9, and never takes off more fibre than there are carbs", () => {
+    expect(readNutritionLabel("Total Carbohydrate 37g\nDietary Fiber 49").fiber).toBe(4);
+    expect(readNutritionLabel("Total Carbohydrate 5g\nDietary Fiber 12g").fiber).toBeNull();
+    expect(readNutritionLabel("Dietary Fiber 4g\nProtein 3g").fiber).toBeNull();
+    expect(labelCarbs({ protein: null, carbs: 10, fat: null, fiber: 10, calories: null })).toBe(5);
+    expect(labelCarbs({ protein: null, carbs: null, fat: null, fiber: 4, calories: null })).toBeNull();
+  });
+
+  it("reads '<1g' fibre as half a gram", () => {
+    const r = readNutritionLabel("Total Carbohydrate 37g\nDietary Fiber <1g");
+    expect(r.fiber).toBe(0.5);
+    expect(labelCarbs(r)).toBe(36.8);
+  });
+
+  it("fills the form's carbs field from labelCarbs, not the raw total", () => {
+    expect(mainSource).toContain('key === "carbs" ? labelCarbs(reading) : reading[key]');
   });
 });

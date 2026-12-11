@@ -536,3 +536,14 @@ This repo runs the Kiro agent pipeline: see `.kiro/agents/pipeline-*.json` and `
   `tests/pwa.test.ts`. `.scan-pick` is a full-width row with nothing beside it, so it was left
   alone. Pre-existing and unchanged: a past day in an earlier year ("Wed 3 Dec 2025") wraps the
   heading to two lines at 375px both before (194px title) and after (187px) this change.
+- 2026-12-11 — **Owner decision: scanned carbs count fibre at 2 kcal/g.** The owner wants
+  calories right above all, and the app only derives kcal from macros (carbs at 4 kcal/g), so a
+  scan saves `total carbs − fibre/2` (`labelCarbs` in `src/macros.ts`; `KCAL_PER_GRAM_FIBER = 2`).
+  Only labels whose carbs **include** fibre are adjusted: US ("Total Carbohydrate", detected by
+  the `tota\S?\s*carb` match) and bilingual Canadian ("Glucides"). UK, EU and Australian
+  "Carbohydrate" already excludes fibre, so `LabelReading.fiber` is null there and nothing is
+  taken off. `LabelReading.carbs` stays the label's own figure so `labelAgrees`/`bestFit` still
+  compare against the label's calorie line, which US makers usually compute from total carbs;
+  only `fillFromLabel` and the status text use `labelCarbs`. Fibre above carbs is a misread and
+  is dropped; soluble/insoluble sub-lines are never read as the fibre total. Typed-in foods are
+  not adjusted.

@@ -1141,8 +1141,27 @@ export interface LabelReading {
   protein: number | null;
   carbs: number | null;
   fat: number | null;
+  /**
+   * Dietary fibre that the label's carbohydrate figure includes: US labels ("Total
+   * Carbohydrate") and Canadian ones. null when not read, or when the label's carbs already
+   * leave fibre out (UK, EU, Australia), so nothing is taken off.
+   */
+  fiber: number | null;
   /** The label's own calorie line, used to check the macros, never stored. */
   calories: number | null;
+}
+
+/** kcal per gram of fibre, on average: gut bacteria ferment some of it, the rest passes. */
+export const KCAL_PER_GRAM_FIBER = 2;
+
+/**
+ * The carbs to save for a label reading. Carbs count 4 kcal/g but fibre gives about 2, so
+ * half the fibre is taken off and the calories worked out from the macros come out right.
+ */
+export function labelCarbs(r: LabelReading): number | null {
+  if (r.carbs === null || r.fiber === null) return r.carbs;
+  const off = r.fiber * (1 - KCAL_PER_GRAM_FIBER / KCAL_PER_GRAM.carbs);
+  return Math.max(0, round1(r.carbs - off));
 }
 
 /** One number pulled from a line, with the alternative if it may be a misread "g". */
@@ -1250,9 +1269,16 @@ export function readNutritionLabel(text: string): LabelReading {
 
   // "Tota\S?" because OCR often turns the l of a bold "Total" into ")", "1" or "I".
   const protein = labelNumber(lines, /\bprotein\b/i, footRow);
+  const totalCarbs = labelNumber(lines, /\btota\S?\s*carb\w*\.?/i, footRow);
   const carbs =
-    labelNumber(lines, /\btota\S?\s*carb\w*\.?/i, footRow) ??
+    totalCarbs ??
     labelNumber(lines, /\bcarb(?:ohydrates?|s)?\b\.?/i, /\bnet\s*carb|less\s*than\s*\d{2,}/i);
+  // Only US ("Total Carbohydrate") and Canadian (bilingual "Glucides") carbs include fibre.
+  const carbsIncludeFiber = totalCarbs !== null || lines.some((line) => /\bglucides\b/i.test(line));
+  const fiberRead = carbsIncludeFiber
+    ? (labelNumber(lines, /\bdietary\s*fib(?:er|re)s?\b/i, footRow) ??
+      labelNumber(lines, /\bfib(?:er|re)s?\b/i, /soluble|less\s*than\s*\d{2,}/i))
+    : null;
   const fat =
     labelNumber(lines, /\btota\S?\s*fat\b/i, footRow) ??
     // EU and Canadian labels just say "Fat"; anchor it to the line start (after any
@@ -1276,12 +1302,29 @@ export function readNutritionLabel(text: string): LabelReading {
   }
   const clean = (n: number | null): number | null =>
     n === null || !Number.isFinite(n) || n < 0 || n > MAX_INPUT_GRAMS ? null : round1(n);
+  const carbGrams = clean(values[1] ?? null);
   return {
     protein: clean(values[0] ?? null),
-    carbs: clean(values[1] ?? null),
+    carbs: carbGrams,
     fat: clean(values[2] ?? null),
+    fiber: carbGrams === null ? null : fiberWithin(fiberRead, carbGrams, nums),
     calories: calories !== null && calories <= MAX_GOAL_CALORIES ? calories : null,
   };
+}
+
+/**
+ * The fibre reading, with a misread "g" dropped by the same rule as the macros. Fibre is
+ * part of the carbs, so a reading above them is a misread: the alternative is tried, and
+ * if that is too big as well nothing is taken off.
+ */
+function fiberWithin(n: LabelNumber | null, carbs: number, macros: readonly (LabelNumber | null)[]): number | null {
+  if (n === null) return null;
+  const unitsSeen = n.hasUnit || macros.some((m) => m?.hasUnit);
+  const first = n.alt !== null && (unitsSeen || n.value >= 100) ? n.alt : n.value;
+  for (const v of [first, n.alt, n.value]) {
+    if (v !== null && Number.isFinite(v) && v >= 0 && v <= carbs) return round1(v);
+  }
+  return null;
 }
 
 /** How many of protein, carbs and fat a reading found; used to pick the best photo angle. */
@@ -1332,13 +1375,20 @@ export function labelReadText(r: LabelReading): string {
   if (found.length === 0) {
     return "Could not find protein, carbs or fat in that photo. Try again closer, straight on and in good light, or type them in.";
   }
-  const filled = found.map((k) => `${formatGrams(r[k] ?? 0)} g ${names[k]}`).join(", ");
+  const filled = found
+    .map((k) => {
+      if (k !== "carbs" || r.fiber === null || r.fiber === 0) return `${formatGrams(r[k] ?? 0)} g ${names[k]}`;
+      const fill = labelCarbs(r) ?? 0;
+      return `${formatGrams(fill)} g carbs (${formatGrams(r.carbs ?? 0)} g, less half of ${formatGrams(r.fiber)} g fiber)`;
+    })
+    .join(", ");
   let text = `Filled in ${filled}. Check them against the label, add a name, then save.`;
   if (missing.length > 0) text += ` Could not read ${missing.map((k) => names[k]).join(" or ")}; type it in.`;
   if (r.calories !== null && missing.length === 0) {
-    const ours = calories({ protein: r.protein ?? 0, carbs: r.carbs ?? 0, fat: r.fat ?? 0, alcohol: 0 });
+    const ours = calories({ protein: r.protein ?? 0, carbs: labelCarbs(r) ?? 0, fat: r.fat ?? 0, alcohol: 0 });
+    const fiberNote = r.fiber !== null && r.fiber > 0 ? `, counting fiber at ${KCAL_PER_GRAM_FIBER} kcal/g` : "";
     text += labelAgrees(r)
-      ? ` Label says ${r.calories} kcal; these make ${ours}.`
+      ? ` Label says ${r.calories} kcal; these make ${ours}${fiberNote}.`
       : ` Label says ${r.calories} kcal but these make ${ours}, so a number is probably misread.`;
   }
   return text;

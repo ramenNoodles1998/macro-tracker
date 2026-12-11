@@ -25,6 +25,7 @@ import {
   parseFoodDraft,
   readNutritionLabel,
   labelReadText,
+  labelCarbs,
   SCAN_FAILED_TEXT,
   SCAN_LOADING_TEXT,
   SCAN_RETRY_TEXT,
@@ -723,7 +724,7 @@ function fillFromLabel(reading: LabelReading): void {
   for (const key of ["protein", "carbs", "fat"] as const) {
     const input = savedForm.elements.namedItem(key);
     if (!(input instanceof HTMLInputElement)) continue;
-    const grams = reading[key];
+    const grams = key === "carbs" ? labelCarbs(reading) : reading[key];
     // A field the label did not give is cleared, so numbers from an earlier scan or
     // typing cannot pass for this label's.
     input.value = grams === null ? "" : formatGrams(grams);
